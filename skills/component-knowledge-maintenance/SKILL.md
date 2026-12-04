@@ -17,7 +17,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 定位并建立盘点清单
 
-按[会话组件快照](references/coverage-bindings.md)确认入口文件，以相对前端项目根目录的源文件路径作为 `pagePath`。新页面登记并回读确认后再构建快照和盘点范围。按返回顺序处理（子组件优先），未登记模块仍可作为行为证据。
+从当前会话、项目配置、组件清单和实际装配确认系统、项目、登记页面路径、页面内组件 ID 和源码位置。按[会话组件快照](references/coverage-bindings.md)确认入口文件，以相对前端项目根目录的源文件路径作为 `pagePath`。范围仍不明确时继续查配置与源码，确需用户提供信息才交回。新系统、项目或页面未登记时，先调用 [register-page](references/contracts/register-page.md) 登记并回读确认，再继续；登记不创建组件。按[会话组件快照](references/coverage-bindings.md)构建 registrySnapshot，调用 `knowledge_coverage_scope`。整页用 root=page，子树用组件 ID。按返回顺序处理，子组件优先；未登记的内部模块也作为实际行为证据。旧绑定仅作用户认可的备用来源。
 
 用 `list_legacy_records` 查 `PAGE`，按 `system_code`、`project_code`、`page_path` 精确匹配。按结果继续：
 

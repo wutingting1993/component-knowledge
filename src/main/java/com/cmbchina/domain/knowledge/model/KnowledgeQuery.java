@@ -17,6 +17,11 @@ public class KnowledgeQuery {
     private String pagePath;
     private String componentId;
     private String currentComponentId;
+    private String serviceCode;
+    private String serviceType;
+    private String localPath;
+    private String pageName;
+    private String pageDescription;
     private java.util.List<String> knowledgeIds;
     private java.util.List<String> targetKeys;
     private java.util.List<String> interfaceIds;

@@ -89,6 +89,32 @@ public class KnowledgeMaintenanceAccess {
         return component(request);
     }
 
+    /** 幂等登记项目、服务与页面，返回 {projectId,pageId,serviceId}。 */
+    public ObjectNode registerPage(MaintenanceRequest request) {
+        json.require(enabled, ResponseEnum.KNOWLEDGE_DISABLED);
+        json.require(json.text(request.getSystemCode()) && json.text(request.getProjectCode())
+                && json.text(request.getPagePath()), ResponseEnum.VALIDATION_ERROR);
+        String projectId = com.cmbchina.infrastructure.common.util.CUuid.nextId();
+        String pageId = com.cmbchina.infrastructure.common.util.CUuid.nextId();
+        String serviceId = com.cmbchina.infrastructure.common.util.CUuid.nextId();
+        String serviceCode = request.getServiceCode() == null ? "" : request.getServiceCode();
+        String serviceType = request.getServiceType() == null ? "BACKEND" : request.getServiceType();
+        String localPath = request.getLocalPath();
+        String pageName = request.getPageName();
+        String pageDescription = request.getPageDescription();
+        data.registerProject(KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                .build(), projectId);
+        data.registerService(KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                .serviceCode(serviceCode).serviceType(serviceType).localPath(localPath).build(), serviceId);
+        data.registerPage(KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                .pagePath(request.getPagePath()).pageName(pageName).pageDescription(pageDescription).build(), pageId);
+        ObjectNode result = json.object();
+        result.put("projectId", projectId);
+        result.put("pageId", pageId);
+        result.put("serviceId", serviceId);
+        return result;
+    }
+
     /** 当前清单或明确标记的未纳管旧资料。 */
     public ObjectNode context(MaintenanceRequest request) {
         KnowledgeVersionQuery query = componentIdentity(request);

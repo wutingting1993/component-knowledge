@@ -30,6 +30,7 @@ _APPROVAL_TOKENS = {}
 TOOLS = {
     "knowledge_coverage_scope": (None, (*SCOPE, "pagePath", "root"), ("registrySnapshot",), "从注册表生成整理清单"),
     "validate_knowledge_coverage": (None, (*SCOPE, "pagePath", "coveragePlan"), (), "检查整批覆盖和候选，返回审批汇总所用摘要"),
+    "register_page": ("register", (*SCOPE, "pagePath"), ("serviceCode", "serviceType", "localPath", "pageName", "pageDescription"), "幂等登记项目、服务与页面，返回持久化身份"),
 
     "read_component_knowledge": ("context", IDENTITY, ("interfaces",), "读取当前组件基准及完整知识，不发布"),
     "search_knowledge_objects": ("objects/search", SCOPE, ("objectType", "keyword", "offset", "limit"), "搜索同项目对象，结果不替代明确版本全文"),
@@ -98,7 +99,7 @@ def describe():
     """Only these named tools can reach the backend."""
     result = []
     for name, (_, required, optional, description) in TOOLS.items():
-        result.append({"name": name, "description": description, "inputSchema": {"type": "object", "properties": {key: property_schema(key) for key in (*required, *optional)}, "required": list(required), "additionalProperties": False}, "annotations": {"readOnlyHint": name not in WRITE_TOOLS, "destructiveHint": name in ("delete_legacy_record", "discard_knowledge_draft")}})
+        result.append({"name": name, "description": description, "inputSchema": {"type": "object", "properties": {key: property_schema(key) for key in (*required, *optional)}, "required": list(required), "additionalProperties": False}, "annotations": {"readOnlyHint": not (name.startswith("submit_") or name == "register_page"), "destructiveHint": False}})
     return result
 
 

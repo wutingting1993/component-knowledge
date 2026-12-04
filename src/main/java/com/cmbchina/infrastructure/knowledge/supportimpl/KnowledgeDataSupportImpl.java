@@ -29,6 +29,21 @@ public class KnowledgeDataSupportImpl implements KnowledgeDataSupport {
         mapper.registerComponent(query, id);
     }
 
+    /** 幂等登记项目身份。 */
+    public void registerProject(KnowledgeQuery query, String projectId) {
+        mapper.registerProject(query, projectId);
+    }
+
+    /** 幂等登记服务身份。 */
+    public void registerService(KnowledgeQuery query, String serviceId) {
+        mapper.registerService(query, serviceId);
+    }
+
+    /** 幂等登记页面身份。 */
+    public void registerPage(KnowledgeQuery query, String pageId) {
+        mapper.registerPage(query, pageId);
+    }
+
     /** 读取知识关联数据。 */
     public java.util.List<KnowledgeItem> projects(KnowledgeQuery query) {
         return mapper.projects(query).stream().map(KnowledgeDataConverter::convert).collect(java.util.stream.Collectors.toList());
