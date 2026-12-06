@@ -184,6 +184,12 @@ public class KnowledgeMaintenanceApplicationServiceImpl implements KnowledgeMain
         return drafts.create(request, "MIGRATION");
     }
 
+    /** 幂等登记项目、服务与页面，返回持久化身份。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public JsonNode registerPage(MaintenanceRequest request) {
+        return access.registerPage(request);
+    }
+
     private Map<String, JsonNode> index(JsonNode values) {
         Map<String, JsonNode> result = Maps.newLinkedHashMap();
         for (JsonNode value : values) {

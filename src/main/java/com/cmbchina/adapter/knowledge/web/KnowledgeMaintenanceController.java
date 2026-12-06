@@ -105,4 +105,10 @@ public class KnowledgeMaintenanceController {
     public Result<JsonNode> createBaselineDraft(@Valid @RequestBody MaintenanceRequest request) {
         return Result.success(service.createBaselineDraft(request));
     }
+
+    /** 幂等登记项目、服务与页面，供新项目首次纳管。 */
+    @PostMapping("/register")
+    public Result<JsonNode> registerPage(@Valid @RequestBody MaintenanceRequest request) {
+        return Result.success(service.registerPage(request));
+    }
 }

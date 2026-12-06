@@ -9,6 +9,15 @@ public interface KnowledgeDataSupport {
     /** 在已登记页面内建立组件身份。 */
     void registerComponent(KnowledgeQuery query, String id);
 
+    /** 幂等登记项目身份，用于新项目首次纳管。 */
+    void registerProject(KnowledgeQuery query, String projectId);
+
+    /** 幂等登记服务身份，用于新项目首次纳管。 */
+    void registerService(KnowledgeQuery query, String serviceId);
+
+    /** 幂等登记页面身份，用于新项目首次纳管。 */
+    void registerPage(KnowledgeQuery query, String pageId);
+
     java.util.List<KnowledgeItem> projects(KnowledgeQuery query);
 
     java.util.List<KnowledgeItem> components(KnowledgeQuery query);

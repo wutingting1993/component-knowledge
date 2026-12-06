@@ -18,6 +18,11 @@ public class MaintenanceRequest {
     private String projectCode;
     private String pagePath;
     private String componentId;
+    private String serviceCode;
+    private String serviceType;
+    private String localPath;
+    private String pageName;
+    private String pageDescription;
     private String objectType;
     private String objectId;
     private String versionId;

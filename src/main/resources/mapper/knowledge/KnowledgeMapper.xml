@@ -9,6 +9,21 @@ SELECT #{id}, id, #{identity.componentId} FROM knowledge_page
 WHERE system_code=#{identity.systemCode} AND project_code=#{identity.projectCode} AND page_path=#{identity.pagePath}
 ON DUPLICATE KEY UPDATE component_id=knowledge_component.component_id
 </insert>
+  <insert id="registerProject">
+    INSERT INTO knowledge_project (id, system_code, project_code)
+    VALUES (#{projectId}, #{identity.systemCode}, #{identity.projectCode})
+    ON DUPLICATE KEY UPDATE id=knowledge_project.id
+  </insert>
+  <insert id="registerService">
+    INSERT INTO knowledge_service (id, system_code, project_code, service_code, service_type, local_path)
+    VALUES (#{serviceId}, #{identity.systemCode}, #{identity.projectCode}, #{identity.serviceCode}, #{identity.serviceType}, #{identity.localPath})
+    ON DUPLICATE KEY UPDATE id=knowledge_service.id
+  </insert>
+  <insert id="registerPage">
+    INSERT INTO knowledge_page (id, system_code, project_code, page_path, name, description)
+    VALUES (#{pageId}, #{identity.systemCode}, #{identity.projectCode}, #{identity.pagePath}, #{identity.pageName}, #{identity.pageDescription})
+    ON DUPLICATE KEY UPDATE id=knowledge_page.id
+  </insert>
 <select id="components" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT c.id,c.name,c.description FROM knowledge_component c JOIN knowledge_page p ON p.id=c.page_id WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} AND c.component_id=#{componentId} ORDER BY c.id</select>
 <select id="scopes" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT 'COMPONENT' target_type, c.id target_id FROM knowledge_component c JOIN knowledge_page p ON p.id=c.page_id WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} AND c.component_id=#{componentId}
 UNION SELECT 'PAGE', p.id FROM knowledge_page p WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath}

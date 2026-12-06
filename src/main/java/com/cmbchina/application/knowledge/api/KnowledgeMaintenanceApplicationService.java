@@ -47,4 +47,7 @@ public interface KnowledgeMaintenanceApplicationService {
 
     /** createBaselineDraft知识维护用例。 */
     JsonNode createBaselineDraft(MaintenanceRequest request);
+
+    /** 幂等登记项目、服务与页面，供新项目首次纳管。 */
+    JsonNode registerPage(MaintenanceRequest request);
 }
