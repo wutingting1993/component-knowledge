@@ -7,6 +7,7 @@ import re
 import sys
 
 from coverage_check import require, scope, validate
+from project_files import locate_file, project_files, unique_file
 from review_inventory import build_artifact, check_sources, document_paths, prepare, scratch_file_allowed
 
 
@@ -45,10 +46,12 @@ DTO_FIELD = re.compile(
 )
 
 
-def dto_fields(path, prefix, read, active=()):
+def dto_fields(path, prefix, read, files, active=()):
     if path in active:
         raise ValueError(f"DTO 循环引用，需人工盘点：{path}")
     source = read(path)
+    imports = {name.rsplit(".", 1)[-1]: tuple(name.split("."))
+               for name in re.findall(r"(?m)^\s*import\s+([\w.]+)\s*;", source)}
     fields = {}
     for match in DTO_FIELD.finditer(source):
         field_type = match["type"]
@@ -56,13 +59,19 @@ def dto_fields(path, prefix, read, active=()):
         if nested_type.startswith("List<") and nested_type.endswith(">"):
             nested_type = nested_type[5:-1]
         nested_path = path.with_name(nested_type + ".java")
+        if not nested_path.is_file() and nested_type in imports:
+            package = imports[nested_type][:-1]
+            matches = [file for file in files if file.name == nested_path.name
+                       and file.parent.parts[-len(package):] == package]
+            if matches:
+                nested_path = unique_file(matches, f"DTO {nested_type}")
         unwrapped = "@JsonUnwrapped" in match["annotations"]
         key = f"{prefix}.{match['name']}"
         if not unwrapped:
             fields[key] = location(path, source, match.start("name"))
         if nested_path.is_file():
             child_prefix = prefix if unwrapped else key + ("[]" if field_type.startswith("List<") else "")
-            fields.update(dto_fields(nested_path, child_prefix, read, (*active, path)))
+            fields.update(dto_fields(nested_path, child_prefix, read, files, (*active, path)))
         elif unwrapped:
             raise ValueError(f"无法展开 DTO 字段：{key}")
     return fields
@@ -163,8 +172,6 @@ def run(args):
             source_texts[resolved] = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         return source_texts[resolved]
 
-    dto_inputs = {key: (Path(request), Path(response)) for key, request, response in args.dto}
-    require(len(dto_inputs) == len(args.dto), "接口 DTO 参数重复")
     snapshot = json.loads(read(args.snapshot))
     identity = snapshot["pageIdentity"]
     entries = scope(identity, args.root, snapshot)
@@ -173,19 +180,30 @@ def run(args):
         require(isinstance(plan, dict) and plan.get("root") == args.root and plan.get("registrySnapshot") == snapshot,
                 "计划与提取输入的范围或快照不一致")
     local_inventory = args.prepare or (plan is not None and "sourceDigests" in plan)
+    roots = {path.resolve() for path in (args.project_root, *args.evidence_root)}
+    files = list(project_files(roots, scratch=local_inventory)) if (
+        local_inventory or args.dto or args.rate_source or args.page_source or args.observations
+    ) else []
+    ordinary = [path for path in files if ".scratch" not in path.parts]
+    dto_inputs = {key: (locate_file(request, roots, ordinary, f"{key} 请求 DTO"),
+                        locate_file(response, roots, ordinary, f"{key} 响应 DTO"))
+                  for key, request, response in args.dto}
+    require(len(dto_inputs) == len(args.dto), "接口 DTO 参数重复")
     documents = []
+    document_candidates = []
     if local_inventory:
-        roots = {path.resolve() for path in (args.project_root, *args.evidence_root)}
-        documents = document_paths(roots, args.scratch_topic)
-        for path in (*documents, *args.source):
+        documents, document_candidates = document_paths(roots, args.scratch_topic, Path(identity["pagePath"]), files)
+        sources_found = [locate_file(value, roots, ordinary, "附加证据") for value in args.source]
+        for path in (*documents, *sources_found):
             read(path)
     require(local_inventory or args.contexts is None and args.approved_digest is None,
             "生成或复核候选需要先用 --prepare 生成盘点记录")
     discovery = {}
     used_dtos = set()
-    page_source = args.page_source
-    if local_inventory and page_source is None:
-        page_source = args.project_root / identity["pagePath"]
+    page_source = args.project_root / identity["pagePath"] if local_inventory else None
+    if args.page_source:
+        page_source = locate_file(args.page_source, roots, ordinary, "页面入口")
+    rate_source = locate_file(args.rate_source, roots, ordinary, "指标计算源码") if args.rate_source else None
     for entry in entries:
         path = args.project_root / entry["source"]
         source = read(path)
@@ -193,8 +211,8 @@ def run(args):
         for series in SERIES.finditer(source):
             for field in SERIES_FIELD.finditer(series[1]):
                 metrics[field[1]] = location(path, source, series.start(1) + field.start())
-        if args.rate_source:
-            enrich_rates(metrics, args.rate_source, read)
+        if rate_source:
+            enrich_rates(metrics, rate_source, read)
         discovery[entry["componentId"]] = {
             "metrics": metrics,
             "interactions": state_links(snapshot, args.project_root, page_source, entry["componentId"], read)
@@ -208,11 +226,11 @@ def run(args):
             request, response = dto_inputs[key]
             row = discovery[entry["componentId"]]
             row.setdefault("interfaceFields", {})[key] = {
-                **dto_fields(request, "request", read), **dto_fields(response, "response.data", read),
+                **dto_fields(request, "request", read, ordinary), **dto_fields(response, "response.data", read, ordinary),
             }
             used_dtos.add(key)
     if args.observations:
-        observations = json.loads(read(args.observations))
+        observations = json.loads(read(locate_file(args.observations, roots, ordinary, "运行证据")))
         require(isinstance(observations, list), "运行证据须为数组")
         for observation in observations:
             names = ("key", "sourceComponent", "targetComponent", "triggerEvidence", "effectEvidence")
@@ -232,7 +250,9 @@ def run(args):
     require(not dto_inputs.keys() - used_dtos,
             "DTO 对应接口不在提取范围：" + ", ".join(sorted(dto_inputs.keys() - used_dtos)))
     if args.prepare:
-        return prepare(snapshot, args.root, entries, discovery, documents, sources)
+        inventory = prepare(snapshot, args.root, entries, discovery, documents, sources)
+        inventory["sourceDocumentCandidates"] = [str(path) for path in document_candidates]
+        return inventory
     if plan is None:
         return discovery
     check_sources(plan, discovery)

@@ -6,11 +6,11 @@
 
 ```sh
 python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to/frontend \
-  --root page --evidence-root /path/to/backend --scratch-topic /path/to/frontend/.scratch/report \
+  --root page --evidence-root /path/to/backend \
   --prepare > inventory.json
 ```
 
-只给出存在的相关 `.scratch` 目录。脚本列出涉及项目的 `GLOSSARY.md`，并从每个指定目录读取现有的 `spec.md` 和 `knowledge.md`。读取 `sourceDocuments` 列出的资料。用 `--source` 把已核实的额外实现文件纳入快照。补充来源后重新跑 `--prepare`，合并已填写的盘点结论并复核受影响条目。
+脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余主题仅列在 `sourceDocumentCandidates`，核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
 
 在 `inventory.json` 只填写逐组件的盘点项、`review`、`scan` 和 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。提取为空时仍需按实现核实，受阻时在 `scan.item` 填对应受阻盘点键。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
 
@@ -25,12 +25,12 @@ python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to
 ```shell
 python3 extract_review_clues.py \
   --snapshot snapshot.json --project-root /path/to/frontend --root MetricsStrip \
-  --dto direct:search /path/to/SearchRequest.java /path/to/SearchResponse.java
+  --evidence-root /path/to/backend --dto direct:search SearchRequest.java SearchResponse.java
 ```
 
-将示例中的路径和组件 ID 换成本次已核实的值。`--dto` 可重复传入，每次按「接口键、请求 DTO 路径、响应 DTO 路径」填写。接口键从当前盘点范围的 `requiredItems` 原样复制，保留 `direct:` 或 `upstream:` 前缀。如果报「DTO 对应接口不在提取范围」，先核对本次快照、`--root` 和盘点输出是否一致，再修正参数。
+`--dto` 可重复传入，每次按「接口键、请求 DTO 文件、响应 DTO 文件」填写。脚本在前端及 `--evidence-root` 指定的项目内按文件名查找。出现同名候选时，根据 Controller 或 Java `import` 核实，再传入具体路径。接口键从当前盘点范围的 `requiredItems` 原样复制，保留角色前缀。
 
-按语言和代码结构选择输入。提取器支持注册表接口、TypeScript 常量字段元组、Java 显式 rate 调用和访问器关联。传 `--rate-source` 指向相关 Java 计算源文件，传 `--page-source` 可追踪 React 本地状态、引用该状态的异步调用和组件属性传递。`--dto` 可提取同目录对象、列表及无前缀的 `@JsonUnwrapped`。接口响应数据默认从 `response.data` 起算，按实际服务确认外层结构。
+`--rate-source` 和 `--page-source` 同样接受文件名或已核实的路径。提取器可追踪 React 本地状态、TypeScript 指标字段和 Java 显式 rate 调用。DTO 嵌套类型按同目录或显式 Java `import` 查找，接口响应结构按实际服务核实。
 
 静态证据不足且结果会影响处置时，使用已有只读观测验证具体链路。运行证据可通过 `--observations runtime-observations.json` 合入线索，每项包含 `key`、`sourceComponent`、`targetComponent`、`triggerEvidence`、`effectEvidence`。观测为空或失败时，将未证实的链路记为缺口。
 

@@ -2,8 +2,8 @@
 
 ## 确认页面身份
 
-- 从 `public/env_control.js` 或 `public/env_grey_control.js` 核对系统、项目和业务服务配置。结合请求封装核对当前环境及 `interfaces[].address`，记录配置和调用位置。配置使用脚本无法静态解析的 JavaScript 时，以已核实的 `--system-code` 和 `--project-code` 补录身份。
-- 从 `src/routes.tsx` 定位实际入口文件。`pagePath` 使用相对前端项目根目录的源文件路径，保留目录、大小写和扩展名，例如 `src/pages/Report/index.tsx`。路由 URL 只用于定位入口。
+- 脚本在项目内按文件名定位 `env_control.js` 或 `env_grey_control.js`，其他文件名可通过 `--config` 指定。结合请求封装核对当前环境及 `interfaces[].address`。配置使用脚本无法静态解析的 JavaScript 时，以已核实的 `--system-code` 和 `--project-code` 补录身份。
+- 脚本按页面目录名或入口文件名查找页面。多个候选时从项目路由或装配代码核对实际入口，再用 `--page-source` 指定。`pagePath` 保留入口的项目相对路径、大小写和扩展名。路由 URL 用于定位入口。
 
 ## 页面登记
 
@@ -17,7 +17,7 @@
 
 ## 构建快照
 
-逐页查找 `components.registry.json`，按页面下的 `other/metadata/`、`other/dev/`、页面目录顺序使用首个现有注册表。提取组件 ID、名称、源码位置和接口依赖线索。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
+脚本在项目内查找 `components.registry.json`，优先核对页面目录下的注册表，再按候选登记的组件源码定位归属。仍有多个候选时，用 `--registry` 指定已核实的文件。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
 
 从技能目录运行只读脚本。每次处理一页。
 
@@ -25,7 +25,7 @@
 python3 build_registry_snapshot.py "$frontend_root" "$page_name"
 ```
 
-脚本从现有的 `src/pages/<PageName>/index.tsx` 生成 `pagePath`。配置支持静态 JSON 对象、JSON 对象赋值及默认导出。检查输出的 `gaps`，用会话、配置、源码和 MCP 只读结果核实缺项。用 `--system-code`、`--project-code` 补录编码，用 `--verified` 按组件 ID 补录 `source` 或 `assemblyParents`。
+脚本使用发现的页面入口生成 `pagePath`。配置支持静态 JSON 对象、JSON 对象赋值及默认导出。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。检查输出的 `gaps`，并用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
 
 每份 `registrySnapshot` 包含页面身份和已确认的组件。可选的 `apiDependencies` 是对象数组，每项包含 `role`（`direct` 或 `upstream`）和非空 `apiId`。下面的依赖会在盘点范围的 `requiredItems` 中生成 `direct:search`。
 

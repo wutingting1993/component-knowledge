@@ -1,13 +1,12 @@
 """Prepare and validate a page review using local files only."""
 import hashlib
 import json
-import os
 from pathlib import Path
 
 from coverage_check import TYPES, require, validate
+from project_files import project_files, unique_file
 
 
-IGNORED = {".git", ".idea", ".vscode", "node_modules", "dist", "target", "logs", "cache", "tmp", "__pycache__"}
 SCRATCH_FILES = {"spec.md", "knowledge.md"}
 SECTIONS = ("metrics", "interactions", "interfaces")
 
@@ -24,28 +23,26 @@ def scratch_file_allowed(path):
     return bool(inside) and "issues" not in inside[:-1] and path.name in SCRATCH_FILES
 
 
-def document_paths(roots, topics):
-    paths = set()
-    for root in roots:
-        require(root.is_dir(), f"项目根目录无效：{root}")
-        for directory, folders, files in os.walk(root):
-            folders[:] = sorted(set(folders) - IGNORED - {".scratch"})
-            if "GLOSSARY.md" in files:
-                path = Path(directory) / "GLOSSARY.md"
-                require(root in path.resolve().parents, f"词汇表指向项目外部：{path}")
-                paths.add(path)
+def document_paths(roots, topics, page, files):
+    paths = {path for path in files if path.name == "GLOSSARY.md" and ".scratch" not in path.parts}
+    scratch_paths = {path for path in files if ".scratch" in path.parts and path.name in SCRATCH_FILES
+                     and scratch_file_allowed(path)}
+    page_name = page.parent.name if page.stem == "index" else page.stem
+    page_key = "".join(char for char in page_name.casefold() if char.isalnum())
+    selected = {path for path in scratch_paths
+                if page_key and "".join(char for char in path.parent.name.casefold() if char.isalnum()) == page_key}
     for topic in topics:
-        path = topic.resolve()
+        if topic.parent == Path(".") and not topic.is_absolute():
+            path = unique_file((file.parent for file in scratch_paths if file.parent.name == topic.name), ".scratch 主题")
+        else:
+            path = topic.resolve()
+            if not topic.is_absolute() and not path.is_dir():
+                path = unique_file((root / topic for root in roots if (root / topic).is_dir()), ".scratch 主题")
         require(path.is_dir() and any(path == root or root in path.parents for root in roots)
                 and ".scratch" in path.parts and "issues" not in path.parts[path.parts.index(".scratch") + 1:],
                 f"只允许指定项目内的相关 .scratch 目录：{topic}")
-        for name in SCRATCH_FILES:
-            candidate = path / name
-            if candidate.is_file():
-                require(candidate.resolve().parent == path and candidate.resolve().name in SCRATCH_FILES,
-                        f".scratch 资料指向所选目录或文件范围之外：{candidate}")
-                paths.add(candidate)
-    return sorted(paths)
+        selected.update(file for file in scratch_paths if file.parent == path)
+    return sorted(paths | selected), sorted(scratch_paths - selected)
 
 
 def prepare(snapshot, root, entries, discovery, documents, sources):

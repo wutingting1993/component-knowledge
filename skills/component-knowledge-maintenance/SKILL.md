@@ -17,7 +17,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 定位并建立盘点清单
 
-从当前会话、项目配置、组件清单和实际装配确认系统、项目、登记页面路径、页面内组件 ID 和源码位置。按[会话组件快照](references/coverage-bindings.md)确认入口并构建 `registrySnapshot`。以相对前端项目根目录的源文件路径作为 `pagePath`。空库首次整理默认以整页为入口 `--root page`，明确指定子树时用组件 ID。按[本地盘点流程](references/review-checkpoints.md)在本地生成必查清单，子组件优先。未登记的内部模块也作为实际行为证据。范围不明时先查配置与实现，旧绑定仅用作用户认可的备用来源。
+从当前会话和实际装配确认目标项目和页面。先运行[会话组件快照脚本](references/coverage-bindings.md)，从项目根目录发现运行配置、页面入口、注册表和组件源码。遇到同名候选时按路由、装配或元数据核实，再传入实际路径。以相对前端项目根目录的源文件路径作为 `pagePath`。空库首次整理默认以整页为入口 `--root page`，明确指定子树时用组件 ID。按[本地盘点流程](references/review-checkpoints.md)在本地生成必查清单，子组件优先。未登记的内部模块也作为实际行为证据，旧绑定仅用作用户认可的备用来源。
 
 用 `list_legacy_records` 查 `PAGE`，按 `system_code`、`project_code`、`page_path` 精确匹配。按结果继续：
 
@@ -34,7 +34,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 开始取证前必读[存量与取证规则](references/evidence.md)第 1–2 节，按其中的盘点口径和证据要求执行。
 
-总结知识前，检查涉及的项目中是否有 `GLOSSARY.md`。如有，必须读取，并在总结中采用其中定义的术语和业务口径。遇到 `.scratch` 目录时，仅定向查找并读取与本次整理相关的 `spec.md` 和 `knowledge.md`。`issues/` 目录记录实施步骤，查找和读取时跳过整个目录。
+总结知识前，用本地盘点脚本发现并读取涉及项目中的 `GLOSSARY.md`，采用其中定义的术语和业务口径。脚本查找 `.scratch` 中的 `spec.md` 和 `knowledge.md`，自动读取与页面同名的主题。其余主题按发现的路径核对相关性后选用。`issues/` 目录记录实施步骤，查找和读取时跳过整个目录。
 
 知识服务尚不可用时，继续使用本地盘点记录生成离线候选和缺口。存量状态写为待核对，保留已证实的源码事实。词汇表提供术语定义，规格提供预期要求，现行行为以实现为证据，冲突逐项记录。
 
