@@ -347,7 +347,7 @@ def validate_interaction_changes(changes, component_id=None):
     return True
 
 
-def validate(identity, plan):
+def validate(identity, plan, *, offline=False):
     require(isinstance(plan, dict) and isinstance(plan.get("root"), str), "缺少完整整理清单")
     expected = scope(identity, plan["root"], plan.get("registrySnapshot"))
     page = {key: identity[key] for key in PAGE_KEYS}
@@ -369,7 +369,11 @@ def validate(identity, plan):
             check_structured_review(component, row, discovery[key])
         request = row.get("request")
         require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
-        changes = request.get("changes") if request is not None else []
+        if offline:
+            require(request is None, f"{key} 离线计划不能包含提交请求")
+            changes = row.get("proposedChanges")
+        else:
+            changes = request.get("changes") if request is not None else []
         require(isinstance(changes, list) and all(isinstance(c, dict) for c in changes), f"{key} 候选请求无效")
         validate_interaction_changes(changes, key)
         for change in changes:

@@ -79,7 +79,10 @@ def main():
     page_dir = Path("src/pages") / args.page_name
     page_entry = page_dir / "index.tsx"
     gaps = []
-    config = read_config(args.frontend_root / "public/env_control.js", gaps)
+    config_path = args.frontend_root / "public/env_control.js"
+    if not config_path.is_file():
+        config_path = args.frontend_root / "public/env_grey_control.js"
+    config = read_config(config_path, gaps)
     services = config.get("services")
     if services is None:
         gaps.append("未提取到 services，请核对业务服务配置及请求封装")
@@ -93,7 +96,10 @@ def main():
         require((args.frontend_root / page_entry).is_file(), f"找不到页面入口文件：{page_entry}")
         verified = json.loads(args.verified, object_pairs_hook=unique_object)
         require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
-        registry = args.frontend_root / page_dir / "other/metadata/components.registry.json"
+        registries = [args.frontend_root / page_dir / name for name in (
+            "other/metadata/components.registry.json", "other/dev/components.registry.json", "components.registry.json",
+        )]
+        registry = next((path for path in registries if path.is_file()), registries[0])
         components = read_components(registry, verified, gaps)
         missing = [key for key, value in identity.items() if not isinstance(value, str) or not value.strip()]
         require(not missing, f"页面身份缺少有效字段：{', '.join(missing)}")

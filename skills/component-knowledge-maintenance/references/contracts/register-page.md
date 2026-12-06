@@ -48,4 +48,4 @@ projectId、pageId、serviceId 均为持久化主键；重复调用同一 system
 
 ## 技能接入
 
-阶段 1 定位时，若确认系统、项目、页面尚未登记，先调用本工具登记，再继续 `knowledge_coverage_scope` 与读取流程。登记不创建组件，组件仍按首次登记流程（`submit_initial_knowledge_draft`）建立。
+定位时先查询页面身份。确认尚未登记且获得明确授权后调用本工具，回读后再读取存量。登记不创建组件，组件仍按首次登记流程（`submit_initial_knowledge_draft`）建立。

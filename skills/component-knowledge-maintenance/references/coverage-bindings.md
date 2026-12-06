@@ -2,7 +2,7 @@
 
 ## 确认页面身份
 
-- 从 `public/env_control.js` 提取 `systemCode`、`projectCode` 和业务服务配置。结合请求封装核对当前环境及 `interfaces[].address`，记录配置和调用位置。
+- 从 `public/env_control.js` 或 `public/env_grey_control.js` 核对系统、项目和业务服务配置。结合请求封装核对当前环境及 `interfaces[].address`，记录配置和调用位置。配置使用脚本无法静态解析的 JavaScript 时，以已核实的 `--system-code` 和 `--project-code` 补录身份。
 - 从 `src/routes.tsx` 定位实际入口文件。`pagePath` 使用相对前端项目根目录的源文件路径，保留目录、大小写和扩展名，例如 `src/pages/Report/index.tsx`。路由 URL 只用于定位入口。
 
 ## 页面登记
@@ -11,13 +11,13 @@
 
 - **已登记**：复用现有页面。
 - **原先按路由登记**：源文件路径查不到且确认同一页面已有路由记录时，先报告旧记录和目标路径，待确认迁移后继续，避免重复登记。
-- **未登记**：核实名称和路径，获明确授权后用 `upsert_legacy_record` 登记 `PAGE`（`confirmWrite=true`，主键由服务端生成）。回读确认后继续。管理写入不可用时，记录待登记页面和原因。
+- **未登记**：核实名称和路径，获明确授权后用 `register_page` 登记并回读。服务不可用时继续本地取证，把页面登记记为待办。
 
-[登记工具契约](contracts/knowledge-ingestion.md)
+[登记工具契约](contracts/register-page.md)
 
 ## 构建快照
 
-逐页从 `src/pages/<PageName>/other/metadata/components.registry.json` 提取组件 ID、名称、源码位置和接口依赖线索。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
+逐页查找 `components.registry.json`，按页面下的 `other/metadata/`、`other/dev/`、页面目录顺序使用首个现有注册表。提取组件 ID、名称、源码位置和接口依赖线索。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
 
 从技能目录运行只读脚本。每次处理一页。
 

@@ -4,7 +4,7 @@
 
 ## 工具清单与令牌
 
-19 个 MCP 工具的必填矩阵见 [knowledge-ingestion.md](knowledge-ingestion.md) 与各端点契约。`approvalToken` 由 `validate_knowledge_coverage` 签发，绑定 coverageDigest、页面身份、componentId、requestId 与所选 changeIds；有效期 30 分钟，发布成功后按 `(componentId, draftId)` 消费，同一计划其他组件或新草稿仍可复用，业务失败不消费。令牌只防误用，不是用户身份认证，也不替代后端鉴权。
+MCP 工具的必填矩阵见 [knowledge-ingestion.md](knowledge-ingestion.md) 与各端点契约。`approvalToken` 由 `validate_knowledge_coverage` 签发，绑定 coverageDigest、页面身份、componentId、requestId 与所选 changeIds；有效期 30 分钟，发布成功后按 `(componentId, draftId)` 消费，同一计划其他组件或新草稿仍可复用，业务失败不消费。令牌只防误用，不是用户身份认证，也不替代后端鉴权。
 
 ## Result 信封
 

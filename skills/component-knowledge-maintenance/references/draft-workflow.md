@@ -23,10 +23,10 @@
 将新读取的成功 MCP 上下文保存为 JSON。每次提交前使用本轮获批时保存的计划和摘要运行：
 
 ```shell
-python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获批摘要 --component MetricsStrip --context fresh-context.json
+python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获批coverageDigest --component MetricsStrip --context fresh-context.json
 ```
 
-首次基线重读须沿用获批计划中的有序接口。若有唯一待审草稿，加传 `--approved-pending` 与 `--pending`，分别对应获批时和提交前的草稿回读 JSON。脚本核对摘要、正式或首次基准及待审草稿快照。MCP 读取、接口清单核对和审批仍由执行者完成。
+`coverage-plan.json` 保存本地产物的 `coveragePlan` 对象。`--digest` 使用该产物的 `coverageDigest`。首次基线重读须沿用获批计划中的有序接口。若有唯一待审草稿，加传 `--approved-pending` 与 `--pending`，分别对应获批时和提交前的草稿回读 JSON。脚本核对覆盖摘要、正式或首次基准及待审草稿快照。MCP 读取、接口清单核对和审批仍由执行者完成。
 
 整页整理在第一次审批前给每个共享对象指定唯一候选归属。其他组件只引用已取得的正式对象版本。同批尚未发布的草稿不能作为 LINK 或 UPGRADE_REFERENCE 的目标。可以先完成独立草稿，再等待依赖对象发布；发现任一受影响请求的身份、版本或内容变化后，重建剩余计划并重新校验审批。组件装配顺序只用于盘点，提交顺序按可用的对象依赖确定。
 
