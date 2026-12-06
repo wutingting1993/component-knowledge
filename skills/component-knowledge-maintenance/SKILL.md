@@ -52,11 +52,11 @@ description: Use when the user explicitly asks to organize or update a component
 
 按[取证与候选规则](references/evidence.md)核对 COMPONENT、PAGE、FLOW、KNOWLEDGE、INTERFACE、APPLICABILITY、PAGE_FLOW、INTERACTION、COMPONENT_RELATION，以及工具返回的所有其他必查项。每个接口分别核对。INTERACTION 与 COMPONENT_RELATION 必须进入同一份 coveragePlan 的 items、discovery 和逐组件 review；交互候选导致计划变化时须重算 coverageDigest 并重新审批，不得在校验后单独追加。用同一份盘点记录串联存量身份及版本、证据、实质差异、处置、changeId 和缺口。组件无正式数据库 ID 时仍要查完本组件交互，已核实的交互标为待正式 ID。
 
-填好本地盘点记录中每个必查项、新增接口和 `proposedChanges`，由脚本生成覆盖计划及候选产物。共享对象分配唯一候选归属。等待正式组件 ID 或共享版本的条目标记 `blocked`，注明所等待的对象或组件，保留已有证据供后续使用。
+优先用 `findings` 按盘点项填写现行行为、差异、证据和缺口。脚本生成盘点状态及候选关联。已发现的指标、字段和联动继续按证据填写专用记录，复杂候选可沿用原盘点格式。共享对象分配唯一候选归属。已核实但等待正式组件 ID 或共享版本时，在受阻项填写 `waitFor`，由脚本在 `deferred` 中提示续办。
 
 本技能生成的新计划须按[结构化检查点](references/review-checkpoints.md)提供 discovery 和逐组件 review，兼容旧客户端的简式计划仅用于已有调用。
 
-审批前必须通过[本地校验](references/review-checkpoints.md)，使用脚本生成的候选与摘要。向用户确认前核实证据支持实际结论。需要在线提交时，使用真实基准生成提交计划，再按提交协议获取 approvalToken。
+审批前必须通过[本地校验](references/review-checkpoints.md)，使用脚本生成的候选与摘要。向用户确认前核实证据支持实际结论。服务基准传入后，脚本保留完整旧草稿的候选，并列出 `submissionReady`、`submissionBlocked` 和原因。只为本批可提交组件申请提交审批，再按提交协议获取 approvalToken。
 
 ## 4. 连续推进至交回节点
 

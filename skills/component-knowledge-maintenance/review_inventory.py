@@ -3,8 +3,10 @@ import hashlib
 import json
 from pathlib import Path
 
-from coverage_check import TYPES, require, validate
+from check_submission_baseline import draft_snapshot
+from coverage_check import TYPES, formal_id, require, validate
 from project_files import project_files, unique_file
+from review_findings import expand_findings, resolve_component_change
 
 
 SCRATCH_FILES = {"spec.md", "knowledge.md"}
@@ -63,6 +65,7 @@ def prepare(snapshot, root, entries, discovery, documents, sources):
                                         for field, location in fields.items()}
                 review[section][name] = record
         components[key] = {
+            "findings": {},
             "items": {item: {"status": None, "evidence": "", "changeIds": []}
                       for item in entry["requiredItems"]},
             "scan": {section: {"status": None, "evidence": ""} for section in SECTIONS},
@@ -104,7 +107,7 @@ def request_from_context(identity, component, changes, baseline):
     if pending_ids:
         pending = baseline.get("pending")
         require(isinstance(pending, dict) and pending.get("id") == pending_ids[0]
-                and pending.get("status") == "DRAFT" and pending.get("origin") != "RESTORE"
+                and pending.get("status") == "DRAFT" and pending.get("origin") in ("SESSION", "MANUAL", "MIGRATION")
                 and type(pending.get("revision")) is int and pending["revision"] > 0,
                 f"{component} 缺少可替换草稿的完整快照")
         expected_pending = {"id": pending["id"], "revision": pending["revision"]}
@@ -123,9 +126,139 @@ def request_from_context(identity, component, changes, baseline):
         request.update(sourceRevision=revision, interfaces=interfaces)
     else:
         require(isinstance(version, str) and version.strip(), f"{component} 正式版本无效")
+        require(not any(change.get("objectType") == "COMPONENT" and change.get("objectId") == "new:component"
+                        for change in changes), f"{component} 已有正式版本，组件变更须引用已登记对象")
         request["baseVersionId"] = version
     request["requestId"] = "local-review-" + digest(request)[:32]
     return request
+
+
+def preserve_pending_changes(request, items, baseline):
+    if not request["expectedPendingDraft"]:
+        return items, None
+    pending = baseline["pending"]
+    identity = pending.get("identity")
+    require(isinstance(identity, dict) and all(identity.get(key) == request[key]
+            for key in ("systemCode", "projectCode", "pagePath", "componentId")), "待审草稿与本组件身份不匹配")
+    require("baseVersionId" in pending and pending["baseVersionId"] == request.get("baseVersionId"),
+            "待审草稿基准已变化，须先核对人工修订")
+    previous = pending.get("changes")
+    require(isinstance(previous, list) and previous and pending.get("issues") == [], "缺少可替换草稿的完整快照")
+    by_object = {}
+    for old in previous:
+        require(isinstance(old, dict) and all(isinstance(old.get(key), str) and old[key].strip()
+                for key in ("objectType", "objectId", "changeId")), "已有候选缺少对象身份或 changeId")
+        key = (old["objectType"], old["objectId"])
+        require(key not in by_object, f"既有对象有多笔变更，须人工核对：{old['changeId']}")
+        by_object[key] = old
+    additions = []
+    aliases = {}
+    for change in request["changes"]:
+        old = by_object.get((change["objectType"], change["objectId"]))
+        if old is None:
+            additions.append(change)
+            continue
+        different = sorted(key for key in (old.keys() | change.keys()) - {"changeId", "evidence"}
+                           if old.get(key) != change.get(key))
+        require(not different, f"待审候选 {old['changeId']} 与本次 {change['changeId']} 冲突：{'、'.join(different)}")
+        aliases[change["changeId"]] = old["changeId"]
+    changes = [*previous, *additions]
+    require(len({change["changeId"] for change in changes}) == len(changes), "既有候选与本次候选的 changeId 冲突")
+    groups = {change["atomicGroupId"] for change in previous if isinstance(change.get("atomicGroupId"), str)}
+    require(not any(change.get("atomicGroupId") in groups for change in additions), "本次候选与旧草稿原子组冲突")
+    merged_items = {key: {**item, "changeIds": list(dict.fromkeys(aliases.get(cid, cid)
+                                                                for cid in item.get("changeIds", [])))}
+                    for key, item in items.items()}
+    represented = {cid for item in merged_items.values() for cid in item["changeIds"]}
+    for old in previous:
+        cid = old["changeId"]
+        if cid not in represented:
+            key = f"pending:{cid}"
+            require(key not in merged_items, f"旧草稿盘点键冲突：{key}")
+            merged_items[key] = {"status": "candidate", "evidence": f"保留待审草稿 {pending['id']} 的候选 {cid}",
+                                 "changeIds": [cid]}
+    request["changes"] = changes
+    return merged_items, draft_snapshot(pending)
+
+
+def finish_without_request(row, reason, status):
+    return {"request": None, "review": row["review"],
+            "items": {key: dict(item, status=status, evidence=reason, changeIds=[])
+                      if item["status"] == "candidate" else item for key, item in row["items"].items()}}
+
+
+def shared_submission_conflicts(components):
+    owners = {}
+    for component, row in components.items():
+        if row["request"] is None:
+            continue
+        for change in row["request"]["changes"]:
+            kind, operation = change.get("objectType"), change.get("operation")
+            if operation in ("UPDATE", "EXPIRE") and kind != "COMPONENT":
+                key = ("共享对象", kind, change["objectId"])
+            elif operation == "CREATE" and kind == "INTERFACE":
+                content = change.get("content")
+                if not isinstance(content, dict) or not all(isinstance(content.get(k), str) for k in ("method", "address")):
+                    continue
+                key = ("共享接口", content["method"].strip().upper(), content["address"].strip())
+            elif operation == "CREATE" and kind not in ("COMPONENT", "INTERACTION", "COMPONENT_RELATION"):
+                key = ("共享新对象", kind, change["objectId"])
+            else:
+                continue
+            owners.setdefault(key, []).append(component)
+    conflicts = {}
+    for key, occurrences in owners.items():
+        involved = sorted(set(occurrences))
+        if len(involved) > 1 or key[0] == "共享接口" and len(occurrences) > 1:
+            reason = f"合并旧草稿后本批对象归属冲突：{'/'.join(key)}，涉及 {'、'.join(involved)}"
+            for component in involved:
+                conflicts.setdefault(component, []).append(reason)
+    return {component: "；".join(sorted(reasons)) for component, reasons in conflicts.items()}
+
+
+def read_dependency(dependency, contexts):
+    component = dependency["componentId"]
+    baseline = contexts.get(component)
+    context = baseline.get("context") if isinstance(baseline, dict) else None
+    if not isinstance(context, dict) or "currentVersionId" not in context:
+        return None
+    current_id = context["currentVersionId"]
+    if dependency["kind"] == "component_id":
+        if current_id is None:
+            legacy = context.get("legacyContext")
+            registered = legacy.get("component") if isinstance(legacy, dict) else None
+            if isinstance(registered, dict) and registered.get("componentId") == component:
+                return registered.get("id")
+        elif formal_id(current_id):
+            current = context.get("currentVersion")
+            if isinstance(current, dict) and current.get("id") == current_id:
+                return current.get("componentId")
+        return None
+    manifest = context.get("manifest")
+    if not formal_id(current_id) or not isinstance(manifest, list):
+        return None
+    versions = {entry["versionId"] for entry in manifest if isinstance(entry, dict)
+                and all(entry.get(key) == dependency[key] for key in ("objectType", "objectId"))
+                and formal_id(entry.get("versionId"))}
+    return next(iter(versions)) if len(versions) == 1 else None
+
+
+def deferred_items(components, contexts):
+    deferred = []
+    for component, row in sorted(components.items()):
+        for key, item in sorted(row["items"].items()):
+            if "waitFor" not in item:
+                continue
+            waiting, resolved = [], []
+            for dependency in item["waitFor"]:
+                value = read_dependency(dependency, contexts)
+                if formal_id(value):
+                    resolved.append({**dependency, "id": value})
+                else:
+                    waiting.append(dependency)
+            deferred.append({"componentId": component, "item": key, "status": "waiting" if waiting else "ready_to_review",
+                             "evidence": item["evidence"], "waitingFor": waiting, "resolved": resolved})
+    return deferred
 
 
 def build_artifact(inventory, identity, documents, sources, contexts):
@@ -133,8 +266,12 @@ def build_artifact(inventory, identity, documents, sources, contexts):
             and inventory.get("sourceDocuments") == [str(path) for path in documents],
             "取证来源已变化，请重新准备材料并复核受影响的条目")
     plan = {key: inventory[key] for key in ("root", "registrySnapshot", "discovery", "components")}
+    rows, automatic = expand_findings(plan["components"], plan["registrySnapshot"]["components"])
+    plan["components"] = rows
     coverage_digest = validate(identity, plan, offline=True)
     blocked = {}
+    submission_blocked = {}
+    approved_pending = {}
     created_objects = {}
     for component, row in plan["components"].items():
         scans = row.get("scan")
@@ -168,12 +305,53 @@ def build_artifact(inventory, identity, documents, sources, contexts):
     if contexts is not None:
         require(isinstance(contexts, dict), "服务基准必须按组件 ID 索引")
         plan["components"] = {}
-        for component, row in inventory["components"].items():
+        for component, row in rows.items():
             changes = row["proposedChanges"]
-            request = request_from_context(identity, component, changes, contexts.get(component)) if changes else None
-            plan["components"][component] = {"items": row["items"], "review": row["review"], "request": request}
+            items = row["items"]
+            request = None
+            if changes:
+                baseline = contexts.get(component)
+                try:
+                    if component in automatic:
+                        changes = resolve_component_change(changes, component, baseline)
+                        if all(change["changeId"] != "finding:COMPONENT" for change in changes):
+                            items = {**items, "COMPONENT": {**items["COMPONENT"], "status": "unchanged", "changeIds": []}}
+                            if not changes:
+                                plan["components"][component] = {"items": items, "review": row["review"], "request": None}
+                                continue
+                    proposed = request_from_context(identity, component, changes, baseline)
+                    items, pending = preserve_pending_changes(proposed, items, baseline)
+                except ValueError as exc:
+                    reason = str(exc)
+                    submission_blocked[component] = reason
+                    plan["components"][component] = finish_without_request(row, reason, "blocked")
+                    continue
+                else:
+                    if pending is not None and proposed["changes"] == pending["changes"]:
+                        plan["components"][component] = finish_without_request(row, "同一批候选已在待审草稿中", "unchanged")
+                        continue
+                    proposed["requestId"] = "local-review-" + digest({key: value for key, value in proposed.items()
+                                                                     if key != "requestId"})[:32]
+                    request = proposed
+                    if pending is not None:
+                        approved_pending[component] = pending
+            plan["components"][component] = {"items": items, "review": row["review"], "request": request}
+        for component, reason in shared_submission_conflicts(plan["components"]).items():
+            submission_blocked[component] = reason
+            plan["components"][component] = finish_without_request(rows[component], reason, "blocked")
+            approved_pending.pop(component, None)
         coverage_digest = validate(identity, plan)
     artifact = {"mode": "offline" if contexts is None else "submission", "coveragePlan": plan,
                 "coverageDigest": coverage_digest, "sourceDigests": sources, "blocked": blocked}
+    deferred = deferred_items(rows, contexts or {})
+    if deferred:
+        artifact["deferred"] = deferred
+    if submission_blocked:
+        artifact["submissionBlocked"] = submission_blocked
+    if contexts is not None:
+        artifact["submissionReady"] = sorted(component for component, row in plan["components"].items()
+                                            if row["request"] is not None)
+    if approved_pending:
+        artifact["approvedPending"] = approved_pending
     artifact["reviewDigest"] = digest(artifact)
     return artifact
