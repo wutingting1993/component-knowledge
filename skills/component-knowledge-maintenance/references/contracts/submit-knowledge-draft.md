@@ -5,7 +5,7 @@
 
 ## 请求
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（登记页面路径）、componentId（页面内组件标识）。 必填 requestId（非空字符串，幂等键）和 changes（Change 数组）。 必填非空字符串 baseVersionId（当前正式组件版本）。桥接层添加 origin=SESSION。 相同请求重试沿用 requestId；改变内容时换新 ID。基准或快照冲突须重新读取。推断标记 INFERENCE 和 PENDING。
+必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（页面入口文件相对前端项目根目录的路径）、componentId（页面内组件标识）。 必填 requestId（非空字符串，幂等键）和 changes（Change 数组）。 必填非空字符串 baseVersionId（当前正式组件版本）。桥接层添加 origin=SESSION。 相同请求重试沿用 requestId；改变内容时换新 ID。基准或快照冲突须重新读取。推断标记 INFERENCE 和 PENDING。
 
 ## 响应
 
@@ -23,7 +23,7 @@
 {
   "systemCode": "S",
   "projectCode": "P",
-  "pagePath": "/report",
+  "pagePath": "src/pages/Report/index.tsx",
   "componentId": "MetricsStrip",
   "requestId": "session-001",
   "expectedPendingDraft": {},

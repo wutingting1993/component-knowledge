@@ -12,6 +12,7 @@ import time
 from urllib import error, parse, request
 
 import coverage_check
+from project_files import verify_page_file
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 IDENTITY = ("systemCode", "projectCode", "pagePath", "componentId")
@@ -30,7 +31,7 @@ _APPROVAL_TOKENS = {}
 TOOLS = {
     "knowledge_coverage_scope": (None, (*SCOPE, "pagePath", "root"), ("registrySnapshot",), "从注册表生成整理清单"),
     "validate_knowledge_coverage": (None, (*SCOPE, "pagePath", "coveragePlan"), (), "检查整批覆盖和候选，返回审批汇总所用摘要"),
-    "register_page": ("register", (*SCOPE, "pagePath"), ("serviceCode", "serviceType", "localPath", "pageName", "pageDescription"), "幂等登记项目、服务与页面，返回持久化身份"),
+    "register_page": ("register", (*SCOPE, "pagePath", "frontendRoot"), ("serviceCode", "serviceType", "localPath", "pageName", "pageDescription"), "核实前端项目内的页面入口文件后幂等登记，返回持久化身份"),
 
     "read_component_knowledge": ("context", IDENTITY, ("interfaces",), "读取当前组件基准及完整知识，不发布"),
     "search_knowledge_objects": ("objects/search", SCOPE, ("objectType", "keyword", "offset", "limit"), "搜索同项目对象，结果不替代明确版本全文"),
@@ -57,6 +58,8 @@ WRITE_TOOLS = ({name for name in TOOLS if name.startswith("submit_")} | _ADMIN_W
 
 def property_schema(name):
     """Return the actual input shapes accepted by the fixed HTTP bridge."""
+    if name == "frontendRoot":
+        return {"type": "string", "minLength": 1, "description": "MCP 进程可访问的前端项目根目录绝对路径"}
     if name in ("offset", "limit"):
         return {"type": "integer", "minimum": 0 if name == "offset" else 1, **({"maximum": 100} if name == "limit" else {})}
     if name == "interfaces":
@@ -305,6 +308,8 @@ def call_tool(name, arguments):
         digest = coverage_check.validate(arguments, arguments["coveragePlan"])
         return {"coverageDigest": digest, "approvalToken": issue_approval_token(digest, arguments["coveragePlan"])}
     body = dict(arguments)
+    if name == "register_page":
+        verify_page_file(body.pop("frontendRoot"), body["pagePath"])
     if name == "submit_interaction_candidates":
         coverage_check.validate_interaction_changes(body["changes"], body["componentId"])
     if name.startswith("submit_"):
