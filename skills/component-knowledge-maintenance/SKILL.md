@@ -17,18 +17,11 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 定位并建立盘点清单
 
-从当前会话和实际装配确认目标项目和页面。先运行[会话组件快照脚本](references/coverage-bindings.md)，从项目根目录发现运行配置、页面入口、注册表和组件源码。遇到同名候选时按路由、装配或元数据核实，再传入实际路径。以相对前端项目根目录的源文件路径作为 `pagePath`。空库首次整理默认以整页为入口 `--root page`，明确指定子树时用组件 ID。按[本地盘点流程](references/review-checkpoints.md)在本地生成必查清单，子组件优先。未登记的内部模块也作为实际行为证据，旧绑定仅用作用户认可的备用来源。
+1. 根据会话和实际装配定位前端项目和页面，运行 `build_registry_snapshot.py`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。有歧义时指定实际配置或页面入口文件后重跑。脚本未生成有效身份时，记录缺口并暂停页面查询、登记和草稿提交。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
+2. 用脚本身份精确查询 `PAGE`。已有登记时复用，查不到时按页面登记规则处理旧路由或登记新页面。 [页面登记](references/coverage-bindings.md#页面登记)
+3. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。未登记的内部模块仍可作为取证来源。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
-用 `list_legacy_records` 查 `PAGE`，按 `system_code`、`project_code`、`page_path` 精确匹配。按结果继续：
-
-| 结果 | 下一步 |
-| --- | --- |
-| 命中页面 | 复用登记，构建快照和盘点范围。 |
-| 查询成功但无记录 | 核对页面身份和已知旧路由。确认有同页旧记录时，先报告并等迁移确认。确认未登记时，获明确授权后调用 [register_page](references/contracts/register-page.md) 登记并回读。等待期间继续本地取证。 |
-| `read_component_knowledge` 返回 `10100` | 回到本表核对页面身份。复用同一身份已成功的 `PAGE` 查询结果。已有登记但结果矛盾时记录缺口，不重复登记。 |
-| MCP 返回 `10000` | 核对当前调用的必填参数、类型和字段白名单。找到具体错误后修正再试。仍无明确修正依据时记录缺口，继续独立取证，不轮换实体试探。 |
-
-取证前列出可见 TODO（定位、取证、校验、审批、提交回读、汇报），更新进度并记录受阻项。
+取证前列出定位、取证、校验、审批、提交回读和汇报的待办，记录受阻项。
 
 ## 2. 读取存量并沿实现取证
 
@@ -58,6 +51,8 @@ description: Use when the user explicitly asks to organize or update a component
 
 审批前必须通过[本地校验](references/review-checkpoints.md)，使用脚本生成的候选与摘要。向用户确认前核实证据支持实际结论。服务基准传入后，脚本保留完整旧草稿的候选，并列出 `submissionReady`、`submissionBlocked` 和原因。只为本批可提交组件申请提交审批，再按提交协议获取 approvalToken。
 
+用 `extract_review_clues.py --check-plan inventory.json --contexts contexts.json` 加上与准备阶段相同的范围及取证参数，生成提交用的 `coveragePlan`。用产物中的 `coveragePlan` 调用 `validate_knowledge_coverage`，并从同一产物原样取出组件的 `request` 作为提交参数。首次基线的请求由脚本填入 `sourceRevision` 和有序 `interfaces`，正式版增量请求由脚本填入 `baseVersionId`。收到缺项报错时，按消息中的具体键修正 `inventory.json` 再重新生成。
+
 ## 4. 连续推进至交回节点
 
 准备审批汇总前必读[草稿流程](references/draft-workflow.md)第 3 节。涉及首次登记时，必读第 2 节的临时 ID 映射与交互限制。
@@ -74,3 +69,5 @@ description: Use when the user explicitly asks to organize or update a component
 提交和回读前必读[草稿流程](references/draft-workflow.md)第 3–4 节及对应工具契约。首次和增量示例见第 5–6 节。使用 `--approved-digest` 重跑本地校验，并按草稿流程重新读取、核对获批基准、接口列表及待审草稿。基准和候选均未变化时无需重复确认。无正式版本用 [submit_initial_knowledge_draft](references/contracts/submit-initial-knowledge-draft.md)，已有正式版本用 [submit_knowledge_draft](references/contracts/submit-knowledge-draft.md)。交互与联动单独取证时先用 [read_component_interactions](references/contracts/interaction-graph.md) 读取交互图，再用 [submit_interaction_candidates](references/contracts/interaction-graph.md) 提交同组候选；交互归属必须写成正式组件数据库 ID，联动的 interactionId 必须等于同批 INTERACTION 候选的 objectId（CREATE 用 `new:` 临时键），禁止自环。提交同一份 coveragePlan、coverageDigest、approvalToken 和 expectedPendingDraft；令牌与计划不匹配时桥接层拒绝。按依赖顺序逐组件提交和回读。
 
 用 `read_knowledge_draft` 回读并逐字段对照实际发送的 Change，核实身份、基准、服务允许的 ID 映射和问题列表。正式 ID 使已取证的交互可以入稿时，继续只读准备后续候选，更新基准和覆盖校验后进入审批。最终汇报逐项结论、已提交变更、草稿状态与审核链接，以及遗留事项。发布必须由用户明确批准：可在详情页确认，也可在用户明确要求发布后用 [publish_approved_draft](references/contracts/knowledge-ingestion.md) 执行，工具要求 `confirmPublish=true` 与校验令牌。入库链路、18 张表写入路径与基础表核验工具见 [knowledge-ingestion](references/contracts/knowledge-ingestion.md)。交互回写后仍以交互图版本对象为验证基准；legacy 只读工具用于核验，写工具只用于基础数据准备且需管理开关，禁止任意 HTTP 绕过。
+
+首次草稿保存时即建立组件登记。回读取得数据库 ID 后，重新读取上下文和待审草稿，按 `waitFor` 核实依赖。若仍无正式版本，合并已保存候选与新交互候选后继续走首次基线工具。交互与引用它的联动使用同批候选。

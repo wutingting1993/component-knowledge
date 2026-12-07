@@ -19,7 +19,7 @@
 |---|---|---|---|---|
 | `knowledge_coverage_scope` | systemCode, projectCode, pagePath, root | registrySnapshot | 本地 | 生成整理清单 |
 | `validate_knowledge_coverage` | systemCode, projectCode, pagePath, coveragePlan | — | 本地 | 返回 coverageDigest 与 approvalToken |
-| `register_page` | systemCode, projectCode, pagePath | serviceCode, serviceType, localPath, pageName, pageDescription | `/register` | 经明确授权后幂等登记未登记的页面、项目和服务 |
+| `register_page` | systemCode, projectCode, pagePath, frontendRoot | serviceCode, serviceType, localPath, pageName, pageDescription | `/register` | 桥接脚本校验页面入口文件后，经明确授权幂等登记页面、项目和服务 |
 | `read_component_knowledge` | systemCode, projectCode, pagePath, componentId | interfaces | `/context` | 读当前组件基准 |
 | `search_knowledge_objects` | systemCode, projectCode | objectType, keyword, offset, limit | `/objects/search` | 搜索对象 |
 | `read_component_interactions` | systemCode, projectCode, pagePath, componentId | versionId | `/interactions/graph` | 读交互图 |

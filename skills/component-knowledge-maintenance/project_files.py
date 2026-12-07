@@ -8,6 +8,21 @@ from coverage_check import require
 IGNORED = {".git", ".idea", ".vscode", "node_modules", "dist", "target", "logs", "cache", "tmp", "__pycache__"}
 
 
+def verify_page_file(frontend_root, page_path):
+    root = Path(frontend_root).expanduser()
+    require(root.is_absolute() and root.is_dir(), "frontendRoot 必须是 MCP 可访问的前端项目根目录绝对路径")
+    root = root.resolve()
+    relative = Path(page_path)
+    require(not relative.is_absolute() and relative.as_posix() == page_path
+            and ".." not in relative.parts and "\\" not in page_path,
+            "pagePath 必须是相对前端项目根目录的页面入口文件路径")
+    candidate = root / relative
+    resolved = candidate.resolve()
+    require(root in resolved.parents, f"页面入口不在前端项目内：{page_path}")
+    require(candidate.is_file(), f"页面入口不存在或不是文件：{page_path}")
+    require(candidate == resolved, f"pagePath 须使用页面文件的实际相对路径：{resolved.relative_to(root).as_posix()}")
+
+
 def project_files(roots, *, scratch=False):
     for root in sorted({root.resolve() for root in roots}):
         require(root.is_dir(), f"项目根目录无效：{root}")

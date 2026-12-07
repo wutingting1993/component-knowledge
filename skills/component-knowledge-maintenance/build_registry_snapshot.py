@@ -21,7 +21,7 @@ def unique_object(pairs):
     return result
 
 
-def read_config(path, gaps):
+def read_config(path):
     try:
         source = path.read_text(encoding="utf-8-sig").strip()
         assignment = re.match(r"(?:export\s+default\s+|(?:(?:export\s+)?(?:const|let|var)\s+)?"
@@ -32,8 +32,7 @@ def read_config(path, gaps):
         require(isinstance(config, dict), "配置必须是对象")
         return config
     except (OSError, ValueError) as exc:
-        gaps.append(f"{path} 无法静态读取：{exc}")
-        return {}
+        raise ValueError(f"{path} 无法静态读取：{exc}") from exc
 
 
 def read_components(path, verified, gaps):
@@ -87,8 +86,6 @@ def main():
     parser.add_argument("--page-source", help="已核实的页面入口；用来消歧同名页面")
     parser.add_argument("--registry", help="已核实的注册表；用来消歧同名注册表")
     parser.add_argument("--config", help="已核实的运行配置；用来消歧同名配置")
-    parser.add_argument("--system-code", help="已核实的系统编码")
-    parser.add_argument("--project-code", help="已核实的项目编码")
     parser.add_argument("--verified", default="{}", help="按组件 ID 补录已核实的源码和装配关系（JSON）")
     args = parser.parse_args()
     if Path(args.page_name).name != args.page_name or args.page_name in ("", ".", ".."):
@@ -107,20 +104,18 @@ def main():
                 or (path.parent.name == args.page_name and path.stem == "index")
             )), f"页面入口 {args.page_name}")
         require(root in page.parents, f"页面入口不在项目内：{page}")
-        config = {}
-        try:
-            config_path = (locate_file(args.config, [root], files, "运行配置") if args.config
-                           else unique_file((path for path in files if path.name in CONFIG_NAMES), "运行配置"))
-            require(root in config_path.resolve().parents, f"运行配置不在项目内：{config_path}")
-            config = read_config(config_path, gaps)
-        except ValueError as exc:
-            gaps.append(str(exc))
+        config_path = (locate_file(args.config, [root], files, "运行配置") if args.config
+                       else unique_file((path for path in files if path.name in CONFIG_NAMES), "运行配置"))
+        require(root in config_path.resolve().parents, f"运行配置不在项目内：{config_path}")
+        config = read_config(config_path)
+        identity = {"systemCode": config.get("systemCode"),
+                    "projectCode": config.get("projectCode"),
+                    "pagePath": page.relative_to(root).as_posix()}
+        missing = [key for key, value in identity.items() if not isinstance(value, str) or not value.strip()]
+        require(not missing, f"{config_path} 缺少有效页面身份字段：{', '.join(missing)}")
         services = config.get("services")
         if services is None:
             gaps.append("未提取到 services，请核对业务服务配置及请求封装")
-        identity = {"systemCode": args.system_code or config.get("systemCode"),
-                    "projectCode": args.project_code or config.get("projectCode"),
-                    "pagePath": page.relative_to(root).as_posix()}
         verified = json.loads(args.verified, object_pairs_hook=unique_object)
         require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
         if args.registry:
@@ -145,8 +140,6 @@ def main():
             resolved = (root / source).resolve()
             require(root in resolved.parents, f"{key} 组件源码不在项目内：{source}")
             component["source"] = resolved.relative_to(root).as_posix()
-        missing = [key for key, value in identity.items() if not isinstance(value, str) or not value.strip()]
-        require(not missing, f"页面身份缺少有效字段：{', '.join(missing)}")
         candidate = {"pageIdentity": identity, "components": components}
         scope(identity, "page", candidate)
         snapshot = candidate

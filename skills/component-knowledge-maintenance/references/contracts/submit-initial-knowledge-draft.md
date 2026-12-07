@@ -5,7 +5,7 @@
 
 ## 请求
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（登记页面路径）、componentId（页面内组件标识）。 必填 requestId（非空字符串，幂等键）和 changes（Change 数组）。 必填 sourceRevision（读取时返回的非空快照摘要）和 interfaces 为数组，每项只含必填非空字符串 method（HTTP 方法）和 address（服务标识地址）；明确无接口时传 []。 列表内容与顺序须和读取一致。无正式版本时调用，禁止传 meta。 相同请求重试沿用 requestId；改变内容时换新 ID。基准或快照冲突须重新读取。推断标记 INFERENCE 和 PENDING。
+必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（页面入口文件相对前端项目根目录的路径）、componentId（页面内组件标识）。 必填 requestId（非空字符串，幂等键）和 changes（Change 数组）。 必填 sourceRevision（读取时返回的非空快照摘要）和 interfaces 为数组，每项只含必填非空字符串 method（HTTP 方法）和 address（服务标识地址）；明确无接口时传 []。 列表内容与顺序须和读取一致。无正式版本时调用，禁止传 meta。 相同请求重试沿用 requestId；改变内容时换新 ID。基准或快照冲突须重新读取。推断标记 INFERENCE 和 PENDING。
 
 ## 响应
 
@@ -27,7 +27,7 @@
 {
   "systemCode": "S",
   "projectCode": "P",
-  "pagePath": "/report",
+  "pagePath": "src/pages/Report/index.tsx",
   "componentId": "MetricsStrip",
   "requestId": "session-001",
   "expectedPendingDraft": {},

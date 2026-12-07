@@ -5,7 +5,7 @@
 
 ## 请求
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（登记页面路径）、componentId（页面内组件标识）。 可选 interfaces 为数组，每项只含必填非空字符串 method（HTTP 方法）和 address（服务标识地址）；明确无接口时传 []。 不接受 meta 或 versionId。
+必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（页面入口文件相对前端项目根目录的路径）、componentId（页面内组件标识）。 可选 interfaces 为数组，每项只含必填非空字符串 method（HTTP 方法）和 address（服务标识地址）；明确无接口时传 []。 不接受 meta 或 versionId。
 
 ## 响应
 
@@ -25,7 +25,7 @@ pendingDraftIds 是最多包含两个待确认草稿 ID 的字符串数组。零
 {
   "systemCode": "S",
   "projectCode": "P",
-  "pagePath": "/report",
+  "pagePath": "src/pages/Report/index.tsx",
   "componentId": "MetricsStrip",
   "interfaces": []
 }

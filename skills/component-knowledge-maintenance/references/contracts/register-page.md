@@ -8,14 +8,17 @@
 
 ## 请求
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（登记页面路径）。
+必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（页面入口文件相对前端项目根目录的路径）、frontendRoot（MCP 进程可访问的前端项目根目录绝对路径）。
 可选字符串：serviceCode（服务标识，缺省空字符串，用于服务登记）、serviceType（FRONTEND/BACKEND，缺省 BACKEND）、localPath（本地代码目录）、pageName（页面名称）、pageDescription（页面业务功能描述）。
+
+三项页面身份取自 [快照脚本](../coverage-bindings.md#确认页面身份) 输出的 `registrySnapshot.pageIdentity`。桥接脚本用 `frontendRoot` 校验 `pagePath` 指向项目内实际存在的文件，校验失败时停止登记。`frontendRoot` 仅用于本地校验。
 
 ```json
 {
   "systemCode": "S",
   "projectCode": "P",
-  "pagePath": "/report",
+  "pagePath": "src/pages/Report/index.tsx",
+  "frontendRoot": "/opt/code/report-web",
   "serviceCode": "report-app",
   "serviceType": "BACKEND",
   "localPath": "/opt/code/report",

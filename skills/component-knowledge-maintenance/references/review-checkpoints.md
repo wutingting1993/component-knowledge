@@ -2,13 +2,15 @@
 
 ## 1. 生成和校验本地盘点
 
-从[会话组件快照](coverage-bindings.md)的输出中保存 `registrySnapshot` 对象为 `snapshot.json`。从技能目录运行脚本，空库首次整理使用 `--root page`。
+从[会话组件快照](coverage-bindings.md)的输出中保存 `registrySnapshot` 对象为 `snapshot.json`。盘点脚本按该快照的 `pagePath` 读取页面入口文件。若快照里是旧路由值，先用核实过的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。从技能目录运行脚本，空库首次整理使用 `--root page`。
 
 ```sh
 python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to/frontend \
   --root page --evidence-root /path/to/backend \
   --prepare > inventory.json
 ```
+
+只盘点筛选栏时使用 `--root FilterBar`。例如模板中有 `INTERFACE` 和 `direct:GET__api_tech-ops_filters`，两个键都要保留。若同一条接口候选覆盖两项，两项可以引用同一个 `changeId`，候选清单只写一次。接口字段路径用纯文本。对 DTO 对象数组，按源码证据继续盘点元素字段，并在接口候选的字段树中填写对应的 `children`。
 
 脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余主题仅列在 `sourceDocumentCandidates`，核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
 
@@ -17,6 +19,14 @@ python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to
 用同一组输入参数把 `--prepare` 换成 `--check-plan inventory.json`。脚本重提取线索，核对来源摘要，验证整页覆盖和候选。校验通过才向标准输出写出候选产物及 `reviewDigest`，失败会返回非零并指出原因。没有服务基准时产物的 `mode` 是 `offline`，用于审查和续办。
 
 服务可用后，为本批拟提交的组件读取最新基准。把结果按组件 ID 存入 `contexts.json`，每项包含 `context`（成功读取的正文），首次基线时带 `interfaces`（读取时采用的完整有序清单），唯一待审草稿存在时附 `pending`（完整草稿快照）。校验命令加 `--contexts contexts.json` 后，脚本保留旧草稿中的有效候选。基准缺失、草稿冲突等原因进入 `submissionBlocked`。只有 `submissionReady` 的组件会生成请求，原始盘点和受阻条目的证据继续保留。批准时记录 `reviewDigest`，提交前以同一组参数加 `--approved-digest` 重跑，再按[草稿流程](draft-workflow.md)核对最新基准。
+
+以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source` 或 `--dto`，也在这里原样保留。
+
+```sh
+python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to/frontend \
+  --root page --evidence-root /path/to/backend \
+  --check-plan inventory.json --contexts contexts.json > submission.json
+```
 
 ### 简化填写
 
