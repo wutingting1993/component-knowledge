@@ -391,11 +391,14 @@ def validate(identity, plan, *, offline=False):
         row = rows[key]
         require(isinstance(row, dict) and isinstance(row.get("items"), dict), f"{key} 缺少盘点项")
         items = row["items"]
-        require(set(component["requiredItems"]) <= set(items), f"{key} 缺少知识类型或接口盘点项")
+        missing_items = [name for name in component["requiredItems"] if name not in items]
+        require(not missing_items, f"{key} 缺少盘点项：{', '.join(missing_items)}")
         if discovery is not None:
             check_structured_review(component, row, discovery[key])
         request = row.get("request")
         require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
+        if request is not None and "sourceRevision" in request:
+            require("baseVersionId" not in request, f"{key} 首次基线请求含 baseVersionId，请用 --check-plan 和 --contexts 重新生成")
         if offline:
             require(request is None, f"{key} 离线计划不能包含提交请求")
             changes = row.get("proposedChanges")
