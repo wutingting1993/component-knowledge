@@ -50,8 +50,9 @@ TOOLS = {
     "publish_approved_draft": ("drafts/publish", (*IDENTITY, "requestId", "draftId", "revision", "selectedChangeIds", "confirmPublish", "approvalToken"), (), "发布已审批草稿；令牌绑定组件、requestId 与所选候选，且一次性生效"),
     "discard_knowledge_draft": ("drafts/discard", (*SCOPE, "draftId", "revision", "confirmDiscard"), (), "丢弃待审草稿；需显式确认与修订号"),
 }
+DESTRUCTIVE_TOOLS = {"delete_legacy_record", "discard_knowledge_draft"}
 WRITE_TOOLS = ({name for name in TOOLS if name.startswith("submit_")} | _ADMIN_WRITE_TOOLS
-               | {"publish_approved_draft", "discard_knowledge_draft"})
+               | {"register_page", "publish_approved_draft"} | DESTRUCTIVE_TOOLS)
 
 
 def property_schema(name):
@@ -99,7 +100,7 @@ def describe():
     """Only these named tools can reach the backend."""
     result = []
     for name, (_, required, optional, description) in TOOLS.items():
-        result.append({"name": name, "description": description, "inputSchema": {"type": "object", "properties": {key: property_schema(key) for key in (*required, *optional)}, "required": list(required), "additionalProperties": False}, "annotations": {"readOnlyHint": not (name.startswith("submit_") or name == "register_page"), "destructiveHint": False}})
+        result.append({"name": name, "description": description, "inputSchema": {"type": "object", "properties": {key: property_schema(key) for key in (*required, *optional)}, "required": list(required), "additionalProperties": False}, "annotations": {"readOnlyHint": name not in WRITE_TOOLS, "destructiveHint": name in DESTRUCTIVE_TOOLS}})
     return result
 
 
@@ -249,7 +250,7 @@ def call_tool(name, arguments):
             if not isinstance(value, list):
                 raise ValueError("缺少必填参数 interfaces 或格式不是数组")
             continue
-        if key in ("coveragePlan", "keys", "filters", "row"):
+        if key in ("coveragePlan", "keys", "filters", "row", "expectedPendingDraft"):
             if not isinstance(value, dict):
                 raise ValueError(f"{key} 必须是对象")
         elif key == "entity":

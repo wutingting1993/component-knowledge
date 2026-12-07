@@ -1,0 +1,129 @@
+"""Expand concise review findings into the existing inventory format."""
+from copy import deepcopy
+
+from coverage_check import TYPES, formal_id, require
+
+
+def component_change(component, name, fields, evidence):
+    return {"changeId": "finding:COMPONENT", "operation": "CREATE", "objectType": "COMPONENT",
+            "objectId": "new:component", "baseObjectVersionId": None, "targetVersionId": None,
+            "content": {"componentId": component, "name": name, "description": fields["behavior"],
+                        "details": dict.fromkeys(("accepts", "presents", "behaviors", "stateFlows"))},
+            "confirmationStatus": "PENDING", "evidence": [evidence], "atomicGroupId": None}
+
+
+def expand_findings(components, registry):
+    require(isinstance(components, dict), "盘点记录缺少组件清单")
+    expanded = dict(components)
+    automatic = set()
+    for component, original in components.items():
+        require(isinstance(original, dict), f"{component} 盘点记录无效")
+        if "findings" not in original:
+            continue
+        require(component in registry, f"{component} 不在当前页面快照")
+        require(all(isinstance(original.get(key), dict) for key in ("items", "scan", "review"))
+                and isinstance(original.get("proposedChanges"), list), f"{component} 缺少脚本生成的盘点模板")
+        findings = original["findings"]
+        require(isinstance(findings, dict), f"{component}/findings 必须是按盘点键索引的对象")
+        if not findings:
+            expanded[component] = {key: value for key, value in original.items() if key != "findings"}
+            continue
+        row = deepcopy(original)
+        expanded[component] = row
+        for key, finding in findings.items():
+            label = f"{component}/{key}"
+            item = row["items"].get(key, {})
+            require(item.get("status") is None, f"{label} 已有详细盘点结论，请选用一种填写方式")
+            require(isinstance(finding, dict), f"{label} 结论格式无效")
+            status = finding.get("disposition")
+            require(status in ("candidate", "unchanged", "inapplicable", "blocked"), f"{label} 缺少处置结论")
+            evidence = finding.get("evidence")
+            require(isinstance(evidence, dict) and evidence.get("kind") in ("FACT", "REQUIREMENT", "INFERENCE")
+                    and all(isinstance(evidence.get(field), str) and evidence[field].strip() for field in ("source", "excerpt")),
+                    f"{label} 缺少源码位置、证据摘录或类型")
+            summary = [evidence["source"], evidence["excerpt"]]
+            for field in ("behavior", "difference", "gap"):
+                text = finding.get(field)
+                require(text is None or isinstance(text, str) and text.strip(), f"{label}/{field} 须为非空文本")
+                if text:
+                    summary.append(text)
+            change_ids = []
+            if status == "candidate":
+                require(finding.get("behavior") and finding.get("difference") and finding.get("gap") is None,
+                        f"{label} 候选须填写现行行为及差异，存在缺口时标为受阻")
+                if key == "COMPONENT" and "change" not in finding:
+                    require(evidence["kind"] == "FACT", f"{label} 组件现行行为须有事实证据")
+                    change = component_change(component, registry[component]["name"], finding, evidence)
+                    automatic.add(component)
+                else:
+                    details = finding.get("change")
+                    require(isinstance(details, dict), f"{label} 须提供对象操作及正文 change")
+                    kind = key if key in TYPES else "INTERFACE" if key.startswith(("direct:", "upstream:")) else None
+                    require(kind is None or details.get("objectType", kind) == kind, f"{label} 候选对象类型与盘点键不符")
+                    change = {"baseObjectVersionId": None, "targetVersionId": None, "content": None,
+                              "atomicGroupId": None, "confirmationStatus": "PENDING", "objectType": kind,
+                              **details, "changeId": f"finding:{key}", "evidence": [evidence]}
+                row["proposedChanges"].append(change)
+                change_ids.append(change["changeId"])
+            elif status == "blocked":
+                require(bool(finding.get("gap")), f"{label} 受阻结论须填写缺口或等待条件")
+            new_item = {"status": status, "evidence": "；".join(summary), "changeIds": change_ids}
+            if "waitFor" in finding:
+                new_item["waitFor"] = finding["waitFor"]
+            row["items"][key] = new_item
+            if key == "INTERACTION" and "directions" in finding:
+                row["review"]["directions"] = finding["directions"]
+        for section, keys in {"metrics": ("KNOWLEDGE",), "interactions": ("INTERACTION", "COMPONENT_RELATION"),
+                              "interfaces": ("INTERFACE",)}.items():
+            scan = row["scan"][section]
+            if scan["status"] is not None or not all(key in findings for key in keys):
+                continue
+            affected = [key for key in keys if row["items"][key]["status"] == "blocked"]
+            if affected:
+                scan.update(status="blocked", item=affected[0], evidence=row["items"][affected[0]]["evidence"])
+            else:
+                scan.update(status="checked", evidence="；".join(row["items"][key]["evidence"] for key in keys))
+        row.pop("findings")
+    return expanded, automatic
+
+
+def resolve_component_change(changes, component, baseline):
+    context = baseline.get("context") if isinstance(baseline, dict) else None
+    require(isinstance(context, dict) and "currentVersionId" in context, f"{component} 缺少服务基准")
+    if context["currentVersionId"] is None:
+        if context.get("registrationObjectId") == "new:component":
+            return changes
+        legacy = context.get("legacyContext")
+        registered = legacy.get("component") if isinstance(legacy, dict) else None
+        pending = baseline.get("pending")
+        prior = pending.get("changes") if isinstance(pending, dict) else None
+        require(isinstance(registered, dict) and registered.get("componentId") == component
+                and formal_id(registered.get("id")) and isinstance(prior, list),
+                f"{component} 已登记但无正式版本，须提供已核对的组件对象及完整候选正文")
+        matches = [change for change in prior if isinstance(change, dict) and change.get("objectType") == "COMPONENT"
+                   and change.get("objectId") == registered["id"] and change.get("operation") == "UPDATE"]
+        require(len(matches) == 1 and isinstance(matches[0].get("content"), dict),
+                f"{component} 无法从待审草稿确认首次组件候选")
+        proposed = next(change for change in changes if change["changeId"] == "finding:COMPONENT")
+        require(matches[0]["content"].get("componentId") == component
+                and matches[0]["content"].get("description") == proposed["content"]["description"],
+                f"{component} 首次待审草稿中的组件说明与本次结论冲突")
+        return [{**matches[0], "changeId": change["changeId"]} if change == proposed else change for change in changes]
+    manifest = context.get("manifest")
+    objects = context.get("objects")
+    require(isinstance(manifest, list) and isinstance(objects, list), f"{component} 缺少已发布组件正文")
+    versions = [entry for entry in manifest if isinstance(entry, dict) and entry.get("objectType") == "COMPONENT"
+                and formal_id(entry.get("objectId")) and formal_id(entry.get("versionId"))]
+    require(len(versions) == 1, f"{component} 当前清单中的组件正文不唯一")
+    entry = versions[0]
+    matches = [obj["content"] for obj in objects if isinstance(obj, dict) and obj.get("id") == entry["versionId"]
+               and obj.get("objectId") == entry["objectId"] and obj.get("objectType") == "COMPONENT"
+               and isinstance(obj.get("content"), dict) and obj["content"].get("componentId") == component]
+    require(len(matches) == 1 and isinstance(matches[0].get("details"), dict), f"{component} 缺少已发布组件正文")
+    proposed = next(change for change in changes if change["changeId"] == "finding:COMPONENT")
+    if proposed["content"]["description"] == matches[0].get("description"):
+        return [change for change in changes if change != proposed]
+    return [{**change, "operation": "UPDATE", "objectId": entry["objectId"],
+             "baseObjectVersionId": entry["versionId"],
+             "content": {**matches[0], "description": change["content"]["description"]}}
+            if change == proposed else change for change in changes]

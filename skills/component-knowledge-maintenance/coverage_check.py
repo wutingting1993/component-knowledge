@@ -14,6 +14,27 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def formal_id(value):
+    return isinstance(value, str) and bool(value.strip()) and not value.strip().startswith("new:")
+
+
+def check_wait_for(item, components, label):
+    waiting = item.get("waitFor")
+    require(item.get("status") == "blocked", f"{label} 提交依赖须关联受阻项")
+    require(isinstance(waiting, list) and waiting, f"{label} 提交依赖须为非空数组")
+    for dependency in waiting:
+        require(isinstance(dependency, dict), f"{label} 提交依赖须为对象")
+        component = dependency.get("componentId")
+        require(isinstance(component, str) and component in components, f"{label} 提交依赖组件不在当前页面快照")
+        kind = dependency.get("kind")
+        if kind == "component_id":
+            require(set(dependency) == {"kind", "componentId"}, f"{label} 组件 ID 依赖字段无效")
+        else:
+            require(kind == "object_version" and set(dependency) == {"kind", "componentId", "objectType", "objectId"}
+                    and dependency.get("objectType") in TYPES and formal_id(dependency.get("objectId")),
+                    f"{label} 正式对象版本依赖须指定对象类型和已核实的对象 ID")
+
+
 def page_binding(identity):
     configured = os.environ.get("KNOWLEDGE_PAGE_BINDINGS", "").strip()
     require(bool(configured), "缺少 KNOWLEDGE_PAGE_BINDINGS，无法读取页面注册表绑定")
@@ -189,6 +210,8 @@ def check_structured_review(component, row, clues):
             item = row["items"][item_key]
             require(isinstance(item, dict), f"{label} 覆盖项无效")
             status = check_code_evidence(record, name in clues[section], label)
+            if "waitFor" in item:
+                require(gap is None, f"{label} 未核实的证据须单独记录缺口")
             if status == "excluded":
                 require(item.get("status") == "inapplicable", f"{label} 已排除线索须关联不适用项")
             if gap is not None:
@@ -199,9 +222,11 @@ def check_structured_review(component, row, clues):
     for name, record in metrics.items():
         label = f"{key}/指标/{name}"
         kind = record.get("kind")
+        if kind is None and record.get("gap") is not None:
+            continue
         require(kind in ("derived", "base"), f"{label} 缺少指标类别")
         if kind == "derived":
-            dependencies = record.get("dependencies")
+            dependencies = record.get("dependencies", [] if record.get("gap") is not None else None)
             require(isinstance(dependencies, list) and all(isinstance(dep, str) for dep in dependencies),
                     f"{label} 缺少公式依赖列表")
             for dep in dependencies:
@@ -224,7 +249,7 @@ def check_structured_review(component, row, clues):
         active.add(name)
         record = metrics[name]
         gaps = {name} if record.get("gap") is not None else set()
-        for dep in record.get("dependencies", []) if record["kind"] == "derived" else []:
+        for dep in record.get("dependencies", []) if record.get("kind") == "derived" else []:
             gaps.update(visit(dep))
         if row["items"][record["item"]].get("status") == "candidate":
             require(not gaps, f"{key}/指标/{name} 依赖受阻：{', '.join(sorted(gaps))}")
@@ -242,7 +267,8 @@ def check_structured_review(component, row, clues):
     for name, record in review["interactions"].items():
         if record["codeCheck"]["status"] == "excluded":
             continue
-        require(record.get("direction") in ("inbound", "outbound"), f"{key}/联动/{name} 缺少方向")
+        require(record.get("direction") in ("inbound", "outbound")
+                or record.get("direction") is None and record.get("gap") is not None, f"{key}/联动/{name} 缺少方向")
         if record.get("gap") is None:
             for field in ("source", "action", "state", "target", "response"):
                 require(isinstance(record.get(field), str) and record[field].strip(),
@@ -347,7 +373,7 @@ def validate_interaction_changes(changes, component_id=None):
     return True
 
 
-def validate(identity, plan):
+def validate(identity, plan, *, offline=False):
     require(isinstance(plan, dict) and isinstance(plan.get("root"), str), "缺少完整整理清单")
     expected = scope(identity, plan["root"], plan.get("registrySnapshot"))
     page = {key: identity[key] for key in PAGE_KEYS}
@@ -359,6 +385,7 @@ def validate(identity, plan):
         require(isinstance(discovery, dict) and set(discovery) == set(rows), "线索清单与组件范围不一致")
     shared_interfaces = {}
     shared_mutations = {}
+    registry_components = (plan.get("registrySnapshot") or {}).get("components", {})
     for component in expected:
         key = component["componentId"]
         row = rows[key]
@@ -369,7 +396,11 @@ def validate(identity, plan):
             check_structured_review(component, row, discovery[key])
         request = row.get("request")
         require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
-        changes = request.get("changes") if request is not None else []
+        if offline:
+            require(request is None, f"{key} 离线计划不能包含提交请求")
+            changes = row.get("proposedChanges")
+        else:
+            changes = request.get("changes") if request is not None else []
         require(isinstance(changes, list) and all(isinstance(c, dict) for c in changes), f"{key} 候选请求无效")
         validate_interaction_changes(changes, key)
         for change in changes:
@@ -398,6 +429,8 @@ def validate(identity, plan):
             require(isinstance(item, dict), f"{key}/{name} 缺少处置记录")
             status = item.get("status")
             require(status in ("candidate", "unchanged", "inapplicable", "blocked"), f"{key}/{name} 状态无效")
+            if "waitFor" in item:
+                check_wait_for(item, registry_components, f"{key}/{name}")
             evidence = item.get("evidence")
             require(isinstance(evidence, str) and evidence.strip(), f"{key}/{name} 缺少证据或阻塞依据")
             ids = item.get("changeIds", [])

@@ -11,7 +11,7 @@ DOC = SKILL / "references" / "contracts" / "knowledge-ingestion.md"
 CONTROLLERS = ROOT / "src" / "main" / "java" / "com" / "cmbchina" / "adapter" / "knowledge" / "web"
 DTO_DIR = ROOT / "src" / "main" / "java" / "com" / "cmbchina" / "application" / "knowledge" / "api" / "dto" / "maintenance"
 LOCAL_FIELDS = {"coveragePlan", "coverageDigest", "approvalToken", "confirmWrite", "confirmPublish", "confirmDiscard"}
-EXPECTED_TOOL_COUNT = 19
+EXPECTED_TOOL_COUNT = 20
 
 
 def load_server():

@@ -1,29 +1,88 @@
 # 结构化检查点
 
-## 1. 记录待查线索
+## 1. 生成和校验本地盘点
+
+从[会话组件快照](coverage-bindings.md)的输出中保存 `registrySnapshot` 对象为 `snapshot.json`。从技能目录运行脚本，空库首次整理使用 `--root page`。
+
+```sh
+python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to/frontend \
+  --root page --evidence-root /path/to/backend \
+  --prepare > inventory.json
+```
+
+脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余主题仅列在 `sourceDocumentCandidates`，核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
+
+在 `inventory.json` 只填写逐组件的盘点项、`review`、`scan` 和 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。提取为空时仍需按实现核实，受阻时在 `scan.item` 填对应受阻盘点键。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
+
+用同一组输入参数把 `--prepare` 换成 `--check-plan inventory.json`。脚本重提取线索，核对来源摘要，验证整页覆盖和候选。校验通过才向标准输出写出候选产物及 `reviewDigest`，失败会返回非零并指出原因。没有服务基准时产物的 `mode` 是 `offline`，用于审查和续办。
+
+服务可用后，为本批拟提交的组件读取最新基准。把结果按组件 ID 存入 `contexts.json`，每项包含 `context`（成功读取的正文），首次基线时带 `interfaces`（读取时采用的完整有序清单），唯一待审草稿存在时附 `pending`（完整草稿快照）。校验命令加 `--contexts contexts.json` 后，脚本保留旧草稿中的有效候选。基准缺失、草稿冲突等原因进入 `submissionBlocked`。只有 `submissionReady` 的组件会生成请求，原始盘点和受阻条目的证据继续保留。批准时记录 `reviewDigest`，提交前以同一组参数加 `--approved-digest` 重跑，再按[草稿流程](draft-workflow.md)核对最新基准。
+
+### 简化填写
+
+填写组件行的 `findings`。键是准备阶段列出的盘点键，值为本次业务判定。使用简化填写的盘点项保留原模板的空状态，由脚本补齐 `items`、候选 ID 和证据关联。
+
+```json
+{
+  "findings": {
+    "COMPONENT": {
+      "disposition": "candidate",
+      "behavior": "筛选条件改变后重新查询，并刷新需关注支行卡片。",
+      "difference": "已发布说明只记录了条件变更。",
+      "evidence": {"kind": "FACT", "source": "页面源码:409", "excerpt": "queryAttentionBranches(filters)"}
+    }
+  }
+}
+```
+
+组件说明候选可以省略 `change`。离线时先生成待核实服务状态的预览。在线时脚本根据基准生成首次组件候选、复用说明一致的首次待审候选，或只更新正式正文的说明并保留其他字段。正式说明一致时跳过该候选。已登记但未发布且需要修改旧正文时，需提供已核实的组件身份和完整 `change`。其他对象的候选通过 `change` 填写操作、对象身份和所需正文。现有详细填写方式仍可使用。
+
+盘点处置值沿用 `candidate`、`unchanged`、`inapplicable` 和 `blocked`。受阻用 `gap` 写明原因及补齐条件。联动入站和出站结论可写在 `findings.INTERACTION.directions`。已发现的指标口径、双向联动或 DTO 字段仍须填写对应证据，脚本会继续检查。
+
+### 续办已核实的候选
+
+联动已经由源码证实、只缺正式 ID 时，保留 `review` 的已核实状态和完整联动链路，将 `gap` 留为 `null`。在关联盘点项的 `status` 填 `blocked`，在 `waitFor` 列出依赖。组件 ID 依赖使用页面内组件标识。共享对象已有可核实的正式对象 ID、当前仍需等版本时，记录对象类型、对象 ID 和持有该对象的组件。
+
+```json
+{
+  "status": "blocked",
+  "evidence": "筛选回调和卡片刷新已由源码核实，等待两端组件登记",
+  "changeIds": [],
+  "waitFor": [
+    {"kind": "component_id", "componentId": "FiltersBar"},
+    {"kind": "component_id", "componentId": "BranchWatch"}
+  ]
+}
+```
+
+共享版本项示例为 `{"kind":"object_version","componentId":"FiltersBar","objectType":"KNOWLEDGE","objectId":"rule-id"}`。上述组件须存在于当前页面快照。立项时还没有正式共享对象 ID，可先在受阻项写明依赖，拿到正式 ID 后再补结构化条件。
+
+登记后将依赖组件的最新读取结果也放进 `contexts.json`，即使该组件本轮没有候选。重跑同一条本地校验命令。输出的 `deferred` 会列出 `waiting` 及缺少的条件，或 `ready_to_review` 及已核实的 ID、版本。可续办的条目仍保留受阻状态，待模型复核 ID、复用证据构建候选并移除 `waitFor` 后，重新校验和审批。脚本从组件当前正式清单核对共享对象版本。
+
+### 补充结构化线索
 
 从注册表、组件装配、调用点和计算表达式先记录线索，再填写 review。coveragePlan.discovery 使用组件 ID 为键，每个组件下填 metrics、interactions、interfaces 三个字典，键为稳定盘点键，值为来源位置。登记接口键为 direct:接口 ID 或 upstream:接口 ID。新发现接口也使用对应角色键。即使某类无项目也填空字典。用本次核实的快照和目标范围运行只读提取器，整页使用 `--root page`。
 
 ```shell
 python3 extract_review_clues.py \
   --snapshot snapshot.json --project-root /path/to/frontend --root MetricsStrip \
-  --dto direct:search /path/to/SearchRequest.java /path/to/SearchResponse.java
+  --evidence-root /path/to/backend --dto direct:search SearchRequest.java SearchResponse.java
 ```
 
-将示例中的路径和组件 ID 换成本次已核实的值。`--dto` 可重复传入，每次按「接口键、请求 DTO 路径、响应 DTO 路径」填写。接口键从当前盘点范围的 `requiredItems` 原样复制，保留 `direct:` 或 `upstream:` 前缀。如果报「DTO 对应接口不在提取范围」，先核对本次快照、`--root` 和盘点输出是否一致，再修正参数。
+`--dto` 可重复传入，每次按「接口键、请求 DTO 文件、响应 DTO 文件」填写。脚本在前端及 `--evidence-root` 指定的项目内按文件名查找。出现同名候选时，根据 Controller 或 Java `import` 核实，再传入具体路径。接口键从当前盘点范围的 `requiredItems` 原样复制，保留角色前缀。
 
-按语言和代码结构选择输入。提取器支持注册表接口、TypeScript 常量字段元组、Java 显式 rate 调用和访问器关联。传 `--rate-source` 指向相关 Java 计算源文件，传 `--page-source` 可追踪 React 本地状态、引用该状态的异步调用和组件属性传递。`--dto` 可提取同目录对象、列表及无前缀的 `@JsonUnwrapped`。接口响应数据默认从 `response.data` 起算，按实际服务确认外层结构。
+`--rate-source` 和 `--page-source` 同样接受文件名或已核实的路径。提取器可追踪 React 本地状态、TypeScript 指标字段和 Java 显式 rate 调用。DTO 嵌套类型按同目录或显式 Java `import` 查找，接口响应结构按实际服务核实。
 
 静态证据不足且结果会影响处置时，使用已有只读观测验证具体链路。运行证据可通过 `--observations runtime-observations.json` 合入线索，每项包含 `key`、`sourceComponent`、`targetComponent`、`triggerEvidence`、`effectEvidence`。观测为空或失败时，将未证实的链路记为缺口。
 
-审批前使用同样的提取参数追加 `--check-plan coverage-plan.json`，从源码和实际观测重新生成线索并核对计划保留了这些键。覆盖校验随后检查这些线索都有处置结果。
+使用整页本地盘点时，把相同的提取参数传给准备和校验命令。
 
 ## 2. 填写盘点结果和提交条件
 
 在 coveragePlan.components 的每个组件内增加 review，与 items、request 同级。review 的 metrics、interactions、interfaces 以线索键索引，可补录取证时新发现的项。每条记录都填 evidence、item（关联 items 的键）和 gap（已核实填 null，有缺口填具体原因和补齐条件）。有缺口的记录关联 blocked 项。如同类还有可提交内容，使用独立的局部受阻项，保留对象类型汇总及候选关联。
 
-- metrics 的 kind 为 derived 或 base。派生指标填 formula 和 dependencies（所引用指标的盘点键列表）。基础指标逐一填写 population、source、filter、window、grouping、deduplication、empty。明确不适用时说明依据。基础口径缺失时填写 gap。派生指标引用受阻口径时不可关联待提交候选。
-- interactions 填 direction（inbound 或 outbound）以及 source、action、state、target、response。review.directions 须同时给出 inbound 和 outbound 巡查结论及依据。跨范围来源只取证，是否入稿按已经核实的服务归属及授权范围判定。入稿时 COMPONENT_RELATION.content.interactionId 必须等于同批 INTERACTION 候选的 objectId，不是 changeId。
+- metrics 的 kind 为 derived 或 base。派生指标填 formula 和 dependencies（所引用指标的盘点键列表）。基础指标逐一填写 population、source、filter、window、grouping、deduplication、empty。明确不适用时说明依据。类别或基础口径缺证据时填写 gap，未核实的类别可以留空。派生指标引用受阻口径时不可关联待提交候选。
+- interactions 填 direction（inbound 或 outbound）以及 source、action、state、target、response。方向尚未核实的受阻条目可填写 gap 并将 direction 留空。review.directions 须同时给出 inbound 和 outbound 巡查结论及依据。跨范围来源只取证，是否入稿按已经核实的服务归属及授权范围判定。入稿时 COMPONENT_RELATION.content.interactionId 必须等于同批 INTERACTION 候选的 objectId。
 - interfaces 的 item 与线索键一致。提取结果中的 interfaceFields 保留在 discovery，覆盖校验会与 fields 对照。identifiedFields 为实现中识别的请求及响应字段路径列表，fields 以同一路径为键存储 type、required、nullable、meaning，或具体 gap。路径应区分请求与响应并标记数组层级。未登记不影响梳理。无字段时交代 noFieldsEvidence，无法取得字段时说明 gap。校验、错误及示例依据取证规则记录在盘点及候选正文。
 
 ## 3. 对照脚本线索和代码
