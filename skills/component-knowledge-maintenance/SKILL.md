@@ -17,9 +17,9 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 定位并建立盘点清单
 
-1. 根据会话和实际装配定位前端项目和页面，运行 `build_registry_snapshot.py` 并保存输出。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看身份和组件索引。有歧义时指定实际配置或页面入口文件后重跑。脚本未生成有效身份时，记录缺口并暂停页面查询、登记和草稿提交。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
-2. 用脚本身份精确查询 `PAGE`。已有登记时复用，查不到时按页面登记规则处理旧路由或登记新页面。 [页面登记](references/coverage-bindings.md#页面登记)
-3. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。未登记的内部模块仍可作为取证来源。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
+1. 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py` 并保存输出，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
+2. 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page` 并回读，随后继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
+3. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
 ### 更新待办
 

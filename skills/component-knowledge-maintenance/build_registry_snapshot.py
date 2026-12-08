@@ -11,6 +11,7 @@ from project_files import locate_file, project_files, unique_file
 
 ENTRY_SUFFIXES = {".tsx", ".jsx", ".ts", ".js", ".vue", ".svelte"}
 CONFIG_NAMES = {"env_control.js", "env_grey_control.js"}
+REGISTRY_NAME = "components.registry.json"
 JS_COMMENT = r"//[^\r\n]*|/\*[\s\S]*?\*/"
 RUNTIME_TOKEN = re.compile(
     rf"""(?P<comment>{JS_COMMENT})|(?P<single>'(?:[^'\\\r\n]|\\[^\r\n])*')"""
@@ -109,12 +110,45 @@ def registry_mentions_page(registry, page, root):
                for component in components.values())
 
 
+def locate_registered_page(args, root, files):
+    if args.registry:
+        registry = locate_file(args.registry, [root], files, "组件注册表").resolve()
+        require(root in registry.parents and registry.name == REGISTRY_NAME,
+                f"必须使用项目内的 {REGISTRY_NAME}：{registry}")
+        registries = [registry]
+    else:
+        registries = [path for path in files if path.name == REGISTRY_NAME]
+    require(registries, f"项目内未找到 {REGISTRY_NAME}")
+
+    if args.page_source:
+        pages = [locate_file(args.page_source, [root], files, "页面入口").resolve()]
+    else:
+        pages = [path for path in files if path.suffix in ENTRY_SUFFIXES and (
+            path.name == args.page_name or path.stem == args.page_name
+            or (path.parent.name == args.page_name and path.stem == "index")
+        )]
+
+    bindings = {}
+    for page in pages:
+        require(root in page.parents and page.suffix in ENTRY_SUFFIXES, f"无效的项目页面入口：{page}")
+        matches = [registry for registry in registries if registry.parent == page.parent]
+        if not matches and page.parent != root:
+            matches = [registry for registry in registries if page.parent in registry.parents
+                       and registry_mentions_page(registry, page, root)]
+        if matches:
+            bindings[page] = matches
+
+    page = unique_file(bindings, f"由 {REGISTRY_NAME} 注册的页面入口 {args.page_name}")
+    return page, unique_file(bindings[page], f"{page.relative_to(root)} 的组件注册表")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("frontend_root", type=Path)
     parser.add_argument("page_name", help="页面目录名或入口文件名")
     parser.add_argument("--page-source", help="已核实的页面入口；用来消歧同名页面")
     parser.add_argument("--registry", help="已核实的注册表；用来消歧同名注册表")
+    parser.add_argument("--component-id", help="指定组件 ID 时，要求它在该页面的注册表中")
     parser.add_argument("--config", help="已核实的运行配置；用来消歧同名配置")
     parser.add_argument("--verified", default="{}", help="按组件 ID 补录已核实的源码和装配关系（JSON）")
     args = parser.parse_args()
@@ -122,18 +156,18 @@ def main():
         parser.error("page_name 必须是页面目录名或文件名")
     gaps = []
     snapshot = None
+    registry_path = None
     service_code = None
     try:
         root = args.frontend_root.resolve()
         files = list(project_files([root]))
-        if args.page_source:
-            page = locate_file(args.page_source, [root], files, "页面入口").resolve()
-        else:
-            page = unique_file((path for path in files if path.suffix in ENTRY_SUFFIXES and (
-                path.name == args.page_name or path.stem == args.page_name
-                or (path.parent.name == args.page_name and path.stem == "index")
-            )), f"页面入口 {args.page_name}")
-        require(root in page.parents, f"页面入口不在项目内：{page}")
+        page, registry = locate_registered_page(args, root, files)
+        verified = json.loads(args.verified, object_pairs_hook=unique_object)
+        require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
+        components = read_components(registry, verified, gaps)
+        require(args.component_id is None or args.component_id in components,
+                f"组件未在页面注册表中登记：{args.component_id}")
+
         config_path = (locate_file(args.config, [root], files, "运行配置") if args.config
                        else unique_file((path for path in files if path.name in CONFIG_NAMES), "运行配置"))
         require(root in config_path.resolve().parents, f"运行配置不在项目内：{config_path}")
@@ -147,19 +181,6 @@ def main():
         if not isinstance(service_code, str) or not service_code.strip():
             gaps.append("缺少有效的 KNOWLEDGE_SERVICE_CODE，请核对运行配置及请求封装")
             service_code = None
-        verified = json.loads(args.verified, object_pairs_hook=unique_object)
-        require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
-        if args.registry:
-            registry = locate_file(args.registry, [root], files, "组件注册表").resolve()
-        else:
-            registries = [path for path in files if path.name == "components.registry.json"]
-            nearby = [path for path in registries if page.parent in path.parents]
-            options = nearby or registries
-            linked = ([path for path in options if registry_mentions_page(path, page, root)]
-                      if len(options) > 1 and page.parent != root else [])
-            registry = unique_file(linked or options, "组件注册表")
-        require(root in registry.parents, f"组件注册表不在项目内：{registry}")
-        components = read_components(registry, verified, gaps)
         for key, component in components.items():
             if not isinstance(component["source"], str) or not component["source"].strip():
                 continue
@@ -174,10 +195,13 @@ def main():
         candidate = {"pageIdentity": identity, "components": components}
         scope(identity, "page", candidate)
         snapshot = candidate
+        registry_path = registry.relative_to(root).as_posix()
     except (OSError, ValueError) as exc:
         gaps.append(str(exc))
 
     result = {"registrySnapshot": snapshot, "gaps": gaps}
+    if registry_path is not None:
+        result["registryPath"] = registry_path
     if service_code is not None:
         result["serviceCode"] = service_code
     print(json.dumps(result, ensure_ascii=False))

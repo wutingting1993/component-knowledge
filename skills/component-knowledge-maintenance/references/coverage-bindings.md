@@ -2,7 +2,7 @@
 
 ## 确认页面身份
 
-运行 `build_registry_snapshot.py`，从输出的 `registrySnapshot.pageIdentity` 原样取三项身份。
+先运行 `build_registry_snapshot.py`，以 `components.registry.json` 确认页面和组件范围，从输出的 `registrySnapshot.pageIdentity` 原样取三项身份。`registryPath` 是本次定位使用的注册表相对路径，仅用于本地核对。
 
 | `PAGE` 查询字段 | 快照和 MCP 字段 | 脚本来源 |
 | --- | --- | --- |
@@ -16,22 +16,25 @@
 
 用 `list_legacy_records` 查询 `PAGE`，按上表映射精确匹配三项身份。
 
-- **已登记**：复用现有页面。
+- **知识库已登记**：复用现有页面。
 - **原先按路由登记**：源文件路径查不到且确认同一页面已有路由记录时，先报告旧记录和目标路径，待确认迁移后继续，避免重复登记。
-- **未登记**：获明确授权后，将快照的 `pagePath` 和构建快照时的前端项目根目录绝对路径 `frontendRoot` 传给 `register_page`。桥接脚本先校验该路径指向项目内的实际文件，再登记并回读。服务不可用时继续本地取证，把页面登记记为待办。
+- **首次纳管**：脚本已定位前端注册表内的页面，且精确查询成功确认知识库尚无该页面或其旧路由记录时，立即调用 MCP `register_page`，无需单独审批。使用快照身份和构建快照时的前端项目根目录绝对路径 `frontendRoot`。按相同业务键回读持久化记录后继续知识整理。知识草稿仍按草稿流程审批。
+- **查询或登记暂时失败**：记录页面登记待办并继续本地取证。查询失败无法确认首次纳管。登记结果不明时按相同业务键回读后再决定是否重试。
 - **MCP 返回 `10100` 或 `10000`**：`10100` 时用快照身份核对已成功的查询记录，有矛盾时记录缺口；`10000` 时核对本次调用的必填字段、类型和白名单，有具体修正依据后重试。
 
 [登记工具契约](contracts/register-page.md)
 
 ## 构建快照
 
-脚本在项目内查找 `components.registry.json`，优先核对页面目录下的注册表，再按候选登记的组件源码定位归属。仍有多个候选时，用 `--registry` 指定已核实的文件。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
+脚本先在项目内查找 `components.registry.json`，再按页面目录名或入口文件名筛选有注册表关联的入口。优先使用页面入口同目录的注册表。注册表在页面子目录时，须有注册组件的源码路径指向该页面目录。多个候选时用 `--page-source` 或 `--registry` 消歧，显式指定的文件仍须满足关联校验。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
 
 从技能目录运行只读脚本。每次处理一页。
 
 ```sh
 python3 build_registry_snapshot.py "$frontend_root" "$page_name"
 ```
+
+指定组件时追加 `--component-id "$component_id"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。
 
 配置使用 `window.__env__ = { KNOWLEDGE_SYSTEM_CODE: 'LQ13.03', KNOWLEDGE_PROJECT_CODE: 'report', KNOWLEDGE_SERVICE_CODE: 'report', }`。运行时对象可以使用注释、未加引号的字段、单引号字符串和尾逗号。脚本静态读取，遇到动态表达式时报告缺口。有效的 `KNOWLEDGE_SERVICE_CODE` 在输出顶层映射为 `serviceCode`。结合请求封装核对 `interfaces[].address`。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
 

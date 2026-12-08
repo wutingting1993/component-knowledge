@@ -1,6 +1,6 @@
 # register_page
 
-首次纳管时按业务键幂等补齐项目、服务和页面。定位时先按快照身份查询 `PAGE`。确认尚未登记并获得明确授权后调用，查询登记结果后继续走 [read_component_knowledge](read-component-knowledge.md)。组件身份由[首次基线草稿](submit-initial-knowledge-draft.md)流程登记。
+首次纳管时按业务键幂等补齐项目、服务和页面。用前端 `components.registry.json` 定位页面，按快照身份查询 `PAGE`。确认确为首次纳管后立即调用，页面注册无需单独审批。按相同业务键回读后继续走 [read_component_knowledge](read-component-knowledge.md)。组件身份由[首次基线草稿](submit-initial-knowledge-draft.md)流程登记，知识草稿沿用原审批流程。
 
 - MCP 调用使用 `tools/call`，工具名为 `register_page`。
 - 桥接层用 `frontendRoot` 核对实际入口文件，移除该字段后 HTTP POST `/api/v1/knowledge/maintenance/register`。
