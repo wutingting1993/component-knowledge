@@ -1,38 +1,82 @@
 # list_knowledge_object_versions
-通用字段、content 类型、Change、Draft 与错误码见 [common-schema.md](common-schema.md)。
 
-后端 POST `/api/v1/knowledge/maintenance/objects/history`。
+按对象稳定身份分页列出历史版本。后端为 `POST /api/v1/knowledge/maintenance/objects/history`。
 
 ## 请求
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、objectType（对象类型）、objectId（对象稳定 ID）。 可选 offset（非负整数，默认 0）、limit（1–100 的整数，默认 20）。返回 items（对象数组）、offset、limit、hasMore（布尔，是否有下一页）。
-
-## 响应
-
-成功时 MCP 返回 `isError: false`，`content[0].text` 是后端 Result.data 的 JSON 序列化文本。失败时 `isError: true` 且 text 为错误文字，无成功数据。未声明的参数、缺失必填参数、配置和连接失败由桥接层报错。后端失败时 text 含业务码（参数校验 10000，未知异常 99999）。
-
-items 为完整 ObjectVersion 数组。按 versionNo 降序，可包含 BASELINE 和 EXPIRED 版本。 列表只用于定位，引用仍需核对明确版本。
-
-ObjectVersion：id:string、systemCode:string、projectCode:string、objectType:string、objectId:string、versionNo:integer、previousVersionId:string|null、schemaVersion:integer（当前1）、versionPurpose:string（NORMAL/BASELINE）、lifecycleState:string（ACTIVE/EXPIRED）、confirmationStatus:string|null（CONFIRMED/PENDING）、content:按类型对象、evidence:array、draftId:string、createdAt:string。全部字段返回，说明为 null 的字段可空。
+| 字段 | 类型 | 必填 | 可空 | 来源或约束 |
+| --- | --- | --- | --- | --- |
+| `systemCode` | string | 是 | 否 | 对象所属系统编码，非空白。 |
+| `projectCode` | string | 是 | 否 | 对象所属项目编码，非空白。 |
+| `objectType` | string | 是 | 否 | 清单或搜索结果中的对象类型，非空白。 |
+| `objectId` | string | 是 | 否 | 清单或搜索结果中的对象稳定 ID，非空白。 |
+| `offset` | integer | 否 | 否 | 非负，默认 `0`。 |
+| `limit` | integer | 否 | 否 | 取值 `1` 至 `100`，默认 `20`。 |
 
 ## 请求示例
 
 ```json
 {
-  "systemCode": "S",
-  "projectCode": "P",
-  "objectType": "KNOWLEDGE",
-  "objectId": "K1",
-  "offset": 0
+  "name": "list_knowledge_object_versions",
+  "arguments": {
+    "systemCode": "S",
+    "projectCode": "P",
+    "objectType": "KNOWLEDGE",
+    "objectId": "K1",
+    "offset": 0,
+    "limit": 1
+  }
 }
 ```
+
+## 响应
+
+下表描述成功时解码 `content[0].text` 后得到的字段。 [MCP 响应信封](common-schema.md#mcp-响应信封)
+
+| 字段 | 类型 | 返回条件 | 可空 | 含义 |
+| --- | --- | --- | --- | --- |
+| `items` | array<object> | 成功 | 否 | 完整对象版本，按 `versionNo` 降序，可包含 `BASELINE` 和 `EXPIRED` 版本。 [ObjectVersion](common-schema.md#objectversion) |
+| `offset` | integer | 成功 | 否 | 本页起始偏移。 [分页](common-schema.md#分页) |
+| `limit` | integer | 成功 | 否 | 本页有效的条数上限。 [分页](common-schema.md#分页) |
+| `hasMore` | boolean | 成功 | 否 | 是否有下一页。 [分页](common-schema.md#分页) |
+
+列表用于定位历史版本，引用前仍须按明确版本 ID 回读。 [读取指定对象版本](read-knowledge-object-version.md)
 
 ## 响应数据示例
 
 ```json
-{"items": [], "offset": 0, "limit": 20, "hasMore": false}
+{
+  "items": [
+    {
+      "id": "KV2",
+      "systemCode": "S",
+      "projectCode": "P",
+      "objectType": "KNOWLEDGE",
+      "objectId": "K1",
+      "versionNo": 2,
+      "previousVersionId": "KV1",
+      "schemaVersion": 1,
+      "versionPurpose": "NORMAL",
+      "lifecycleState": "EXPIRED",
+      "confirmationStatus": "CONFIRMED",
+      "content": {
+        "title": "任务口径",
+        "type": "BUSINESS",
+        "kind": "METRIC_RULE",
+        "content": "统计有效任务",
+        "source": null
+      },
+      "evidence": [],
+      "draftId": "D2",
+      "createdAt": "2026-11-18T03:00:00Z"
+    }
+  ],
+  "offset": 0,
+  "limit": 1,
+  "hasMore": true
+}
 ```
 
 ## 业务错误码
 
-完整错误码表见 [common-schema.md](common-schema.md#业务错误码)。
+请求身份或分页参数无效时返回 `10000`。范围内没有匹配的历史版本时返回空页。 [MCP 响应信封](common-schema.md#mcp-响应信封) · [业务错误码](common-schema.md#业务错误码)

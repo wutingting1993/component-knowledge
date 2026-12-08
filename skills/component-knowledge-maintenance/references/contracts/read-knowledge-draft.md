@@ -1,48 +1,80 @@
 # read_knowledge_draft
 
-MCP 可选 `reviewRunId` 启用[有界快照](bounded-read.md)，可按候选项分片回读。
-通用字段、content 类型、Change、Draft 与错误码见 [common-schema.md](common-schema.md)。
-
-后端 POST `/api/v1/knowledge/maintenance/drafts/read`。
+读取已保存草稿、当前修订、预览、审核地址及发布结果。后端为 `POST /api/v1/knowledge/maintenance/drafts/read`。
 
 ## 请求
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码），另需非空字符串 draftId（草稿 ID）。
-
-首次登记草稿回读时，核对 COMPONENT 的 CREATE 已转为 UPDATE，并核对适用关系与联动目标的临时键已替换为数据库 ID。交互的 `content.componentId` 不参与映射，应核对其归属为正式组件 ID。
-
-## 响应
-
-成功时 MCP 返回 `isError: false`，`content[0].text` 是后端 Result.data 的 JSON 序列化文本。失败时 `isError: true` 且 text 为错误文字，无成功数据。未声明的参数、缺失必填参数、配置和连接失败由桥接层报错。后端失败时 text 含业务码（参数校验 10000，未知异常 99999）。
-
-返回 Draft 及当前修订，按默认选择生成预览。
+| 字段 | 类型 | 必填 | 可空 | 来源或约束 |
+| --- | --- | --- | --- | --- |
+| `systemCode` | string | 是 | 否 | 草稿所属系统编码，非空白。 |
+| `projectCode` | string | 是 | 否 | 草稿所属项目编码，非空白。 |
+| `draftId` | string | 是 | 否 | 提交响应或待确认草稿清单中的 ID，非空白。 |
+| `reviewRunId` | string | 否 | 否 | 同一整理任务共用的随机标识，非空白且最多 128 字符。传入即启用有界模式。 [有界读取](bounded-read.md) |
 
 ## 请求示例
 
 ```json
 {
-  "systemCode": "S",
-  "projectCode": "P",
-  "draftId": "D1"
+  "name": "read_knowledge_draft",
+  "arguments": {
+    "systemCode": "S",
+    "projectCode": "P",
+    "draftId": "D1"
+  }
 }
 ```
 
-Draft：id:string、systemCode:string、projectCode:string、componentId:string|null（数据库 ID）、origin:SESSION/MANUAL/RESTORE/MIGRATION、status:DRAFT/PUBLISHED/DISCARDED、revision:integer、baseVersionId:string|null、changes:array<Change>、selectedChangeIds:array<string>、before:object、after:object、beforeObjects:array、afterObjects:array、independent:boolean、issues:array（当前返回 []）、reviewUrl:string、publishResult:object|null。before/after 为组装的知识上下文，beforeObjects/afterObjects 为用于预览的对象数组。另返回 identity（后端保存的请求对象）以及 requestId、createdAt、updatedAt；payload、objectBases、selectedChanges、publishedResult、requestDigest 等内部字段不在响应中返回。草稿仅保存不切换详情；有问题的操作不得发布，PENDING 内容不得自动变为 CONFIRMED。
+## 响应
 
-PublishResult：draftId:string、baselineVersionId:string|null、componentVersionId:string|null、objectVersionIds:object<string,string>。
-未登记组件首次提交的 COMPONENT CREATE 在持久化草稿中转为 UPDATE，objectId 绑定到 Draft.componentId。指向该组件的 APPLICABILITY.content.targetId（targetType 为 COMPONENT）和 COMPONENT_RELATION.content.targetComponentId 同样绑定到该 ID。使用 identity 与 beforeObjects 核对映射，再按 changeId 比较完整候选。
+下表描述成功时解码 `content[0].text` 后得到的字段。 [MCP 响应信封](common-schema.md#mcp-响应信封)
 
-Change：changeId:string（草稿内唯一）、operation:CREATE/UPDATE/LINK/UNLINK/UPGRADE_REFERENCE/EXPIRE、objectType:string、objectId:string（CREATE 必须使用 `new:` 前缀草稿临时键）、baseObjectVersionId:string|null、targetVersionId:string|null、content:object|null、confirmationStatus:CONFIRMED/PENDING|null、evidence:array、atomicGroupId:string|null。字段均传入；LINK/UPGRADE_REFERENCE 用 targetVersionId，UPDATE/CREATE 用 content。UNLINK 只移除当前组件引用；EXPIRE 生成停用对象版本，不物理删除。
+| 字段 | 类型 | 返回条件 | 可空 | 含义 |
+| --- | --- | --- | --- | --- |
+| 解码对象 | Draft | 普通 | 否 | 完整草稿，默认按全部候选生成预览。逐字段定义见 [Draft](common-schema.md#draft)。 |
+| `snapshotId` | string | 有界 | 否 | 32 位十六进制快照 ID。 |
+| `artifactPath` | string | 有界 | 否 | 完整响应快照的绝对文件路径。 |
+| `summary` | object | 有界 | 否 | 预算允许时摘取草稿的 `id`、`revision`、`status`、`origin`、`baseVersionId`。 |
 
-Evidence：kind:string（FACT/REQUIREMENT/INFERENCE）、source:string（文件/会话说明定位）、excerpt:string；三项必填非空。只提交必要依据，不上传整个会话。
+启用有界模式时，可用 `read_knowledge_snapshot` 按候选项回读。核对首次登记草稿时，使用 `identity` 与 `beforeObjects` 核对 COMPONENT 的 CREATE 已转为 UPDATE、候选 `objectId` 已绑定 `Draft.componentId`。同时核对指向该组件的 `APPLICABILITY.content.targetId`（`targetType` 为 `COMPONENT`）与 `COMPONENT_RELATION.content.targetComponentId` 是否已替换为该数据库 ID。交互的 `content.componentId` 应独立核对其归属为正式组件 ID。随后按 `changeId` 比对完整候选。 [有界读取](bounded-read.md)
 
+## 响应数据示例
 
-## 响应数据示例（必要时节选）
+普通读取（草稿节选）。
 
 ```json
-{"id": "D1", "origin": "SESSION", "status": "DRAFT", "revision": 1, "selectedChangeIds": ["c1"], "reviewUrl": "/component-detail?knowledgeDraft=D1&knowledgeComponent=MetricsStrip&knowledgeReview=1", "publishResult": null}
+{
+  "id": "D1",
+  "systemCode": "S",
+  "projectCode": "P",
+  "componentId": "C1",
+  "origin": "SESSION",
+  "status": "DRAFT",
+  "revision": 1,
+  "baseVersionId": "CV1",
+  "selectedChangeIds": [
+    "c1"
+  ],
+  "reviewUrl": "/component-detail?knowledgeDraft=D1&knowledgeComponent=MetricsStrip&knowledgeReview=1",
+  "publishResult": null
+}
+```
+
+传入 `reviewRunId` 后的解码结果。
+
+```json
+{
+  "snapshotId": "0123456789abcdef0123456789abcdef",
+  "artifactPath": "/private/tmp/component-knowledge-example/0123456789abcdef0123456789abcdef.json",
+  "summary": {
+    "id": "D1",
+    "revision": 1,
+    "status": "DRAFT",
+    "origin": "SESSION",
+    "baseVersionId": "CV1"
+  }
+}
 ```
 
 ## 业务错误码
 
-完整错误码表见 [common-schema.md](common-schema.md#业务错误码)。
+草稿在请求系统项目内不可查时返回 `10100`，核对 `draftId` 和系统项目范围。读取失败时暂停候选比对，待重新取得完整草稿后再验证。 [MCP 响应信封](common-schema.md#mcp-响应信封) · [业务错误码](common-schema.md#业务错误码)

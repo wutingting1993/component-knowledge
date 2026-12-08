@@ -1,35 +1,61 @@
 # register_page
 
-后端 POST `/api/v1/knowledge/maintenance/register`。
+首次纳管时按业务键幂等补齐项目、服务和页面。定位时先按快照身份查询 `PAGE`。确认尚未登记并获得明确授权后调用，查询登记结果后继续走 [read_component_knowledge](read-component-knowledge.md)。组件身份由[首次基线草稿](submit-initial-knowledge-draft.md)流程登记。
 
-## 用途
+- MCP 调用使用 `tools/call`，工具名为 `register_page`。
+- 桥接层用 `frontendRoot` 核对实际入口文件，移除该字段后 HTTP POST `/api/v1/knowledge/maintenance/register`。
 
-新项目首次纳管时，幂等登记系统项目、服务与页面身份。项目、服务或页面已存在时不重复建立，返回持久化身份。登记成功后即可按常规流程调用 `read_component_knowledge` 读取组件基准。
+## MCP 请求
 
-## 请求
+| 字段 | 类型 | 必填 | 可空 | 来源或约束 |
+| --- | --- | --- | --- | --- |
+| `systemCode` | string | 是 | 否 | 非空系统编码，取自 `registrySnapshot.pageIdentity` |
+| `projectCode` | string | 是 | 否 | 非空项目编码，取自 `registrySnapshot.pageIdentity` |
+| `pagePath` | string | 是 | 否 | 取自 `registrySnapshot.pageIdentity`，使用前端项目内实际可访问文件的相对路径 |
+| `frontendRoot` | string | 是 | 否 | 构建快照使用的前端根目录绝对路径，须可由 MCP 进程访问 |
+| `serviceCode` | string | 否 | 否 | 已核对的服务标识。省略时后端使用空字符串 |
+| `serviceType` | string | 否 | 否 | 业务取值 `FRONTEND` 或 `BACKEND`，省略时后端使用 `BACKEND` |
+| `localPath` | string | 否 | 否 | 服务本地代码目录 |
+| `pageName` | string | 否 | 否 | 页面名称 |
+| `pageDescription` | string | 否 | 否 | 页面业务功能描述 |
 
-必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（页面入口文件相对前端项目根目录的路径）、frontendRoot（MCP 进程可访问的前端项目根目录绝对路径）。
-可选字符串：serviceCode（服务标识，缺省空字符串，用于服务登记）、serviceType（FRONTEND/BACKEND，缺省 BACKEND）、localPath（本地代码目录）、pageName（页面名称）、pageDescription（页面业务功能描述）。
+页面身份的提取方式见[会话组件快照](../coverage-bindings.md#确认页面身份)。提供可选字段时使用非空字符串，缺少信息时省略。文件路径须指向真实项目入口，桥接层拒绝越界路径和指向不同实际路径的别名。
 
-三项页面身份取自 [快照脚本](../coverage-bindings.md#确认页面身份) 输出的 `registrySnapshot.pageIdentity`。桥接脚本用 `frontendRoot` 校验 `pagePath` 指向项目内实际存在的文件，校验失败时停止登记。`frontendRoot` 仅用于本地校验。
+## MCP 调用示例
 
 ```json
 {
-  "systemCode": "S",
-  "projectCode": "P",
-  "pagePath": "src/pages/Report/index.tsx",
-  "frontendRoot": "/opt/code/report-web",
-  "serviceCode": "report-app",
-  "serviceType": "BACKEND",
-  "localPath": "/opt/code/report",
-  "pageName": "报表页",
-  "pageDescription": "任务指标展示"
+  "jsonrpc": "2.0",
+  "id": 22,
+  "method": "tools/call",
+  "params": {
+    "name": "register_page",
+    "arguments": {
+      "systemCode": "S",
+      "projectCode": "P",
+      "pagePath": "src/pages/Report/index.tsx",
+      "frontendRoot": "/opt/code/report-web",
+      "serviceCode": "report-app",
+      "serviceType": "BACKEND",
+      "localPath": "/opt/code/report",
+      "pageName": "报表页",
+      "pageDescription": "任务指标展示"
+    }
+  }
 }
 ```
 
-## 响应
+## MCP 解码响应
 
-成功返回：
+按 [MCP 响应信封](common-schema.md#mcp-响应信封)解码 `content[0].text`。
+
+| 字段 | 类型 | 可空 | 含义 |
+| --- | --- | --- | --- |
+| `projectId` | string | 否 | 本次尝试写入的项目 ID |
+| `pageId` | string | 否 | 本次尝试写入的页面 ID |
+| `serviceId` | string | 否 | 本次尝试写入的服务 ID |
+
+三条记录均首次写入时，三个字段对应实际持久化 ID。已有记录按业务键复用，服务仍返回本次生成的 ID。后续以按业务键回读的持久化 ID 为准。项目键为系统和项目，服务键在项目键上增加服务类型和编码，页面键在项目键上增加入口路径。
 
 ```json
 {
@@ -39,16 +65,13 @@
 }
 ```
 
-projectId、pageId、serviceId 均为持久化主键；重复调用同一 systemCode/projectCode/pagePath 时返回相同主键（幂等，不重建）。失败时返回业务错误码，见下表。
+## 失败与恢复
 
-## 业务错误码
+| 场景 | 恢复 |
+| --- | --- |
+| MCP 路径校验失败 | 用快照重新核对前端根目录和实际入口相对路径 |
+| `10000` 参数校验失败 | 核对页面身份、参数类型及必填字段，修正后重试 |
+| `10110` 知识维护尚未启用 | 记录登记待办，服务启用后重新查询页面 |
+| 连接、超时或 `99999` | 先按页面业务键回读，再根据当前登记状态决定是否重试 |
 
-| code | 标识 | 含义 |
-| --- | --- | --- |
-| 10000 | VALIDATION_ERROR | 参数校验失败 |
-| 10110 | KNOWLEDGE_DISABLED | 维护功能尚未启用 |
-| 99999 | UNKNOWN_ERROR | 未知异常 |
-
-## 技能接入
-
-定位时先查询页面身份。确认尚未登记且获得明确授权后调用本工具，回读后再读取存量。登记不创建组件，组件仍按首次登记流程（`submit_initial_knowledge_draft`）建立。
+错误信封及其他服务错误见[通用错误码](common-schema.md#业务错误码)。
