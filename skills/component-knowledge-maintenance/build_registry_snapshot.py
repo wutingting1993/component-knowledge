@@ -11,6 +11,11 @@ from project_files import locate_file, project_files, unique_file
 
 ENTRY_SUFFIXES = {".tsx", ".jsx", ".ts", ".js", ".vue", ".svelte"}
 CONFIG_NAMES = {"env_control.js", "env_grey_control.js"}
+JS_COMMENT = r"//[^\r\n]*|/\*[\s\S]*?\*/"
+RUNTIME_TOKEN = re.compile(
+    rf"""(?P<comment>{JS_COMMENT})|(?P<single>'(?:[^'\\\r\n]|\\[^\r\n])*')"""
+    r"""|"(?:[^"\\\r\n]|\\[^\r\n])*"|[{}\[\]:,;]|[^\s{}\[\]:,;/'"]+|(?P<invalid>[^\s])"""
+)
 
 
 def unique_object(pairs):
@@ -21,14 +26,39 @@ def unique_object(pairs):
     return result
 
 
+def runtime_object_json(source):
+    tokens = []
+    for match in RUNTIME_TOKEN.finditer(source):
+        require(match.lastgroup != "invalid", "运行配置含无效字符或未闭合的字符串或注释")
+        if match.lastgroup == "comment":
+            continue
+        token = match[0]
+        if match.lastgroup == "single":
+            content = re.sub(r"""\\.|["]""", lambda item: {
+                r"\'": "'", '"': r'\"',
+            }.get(item[0], item[0]), token[1:-1])
+            token = '"' + content + '"'
+        tokens.append(token)
+    if tokens and tokens[-1] == ";":
+        tokens.pop()
+    normalized = []
+    for index, token in enumerate(tokens):
+        following = tokens[index + 1] if index + 1 < len(tokens) else None
+        if token == "," and following in ("}", "]") and index > 0 and tokens[index - 1] not in ("{", "["):
+            continue
+        if following == ":" and re.fullmatch(r"[A-Za-z_$][\w$]*", token):
+            token = json.dumps(token)
+        normalized.append(token)
+    return " ".join(normalized)
+
+
 def read_config(path):
     try:
         source = path.read_text(encoding="utf-8-sig").strip()
-        assignment = re.match(r"(?:export\s+default\s+|(?:(?:export\s+)?(?:const|let|var)\s+)?"
-                              r"[\w$]+(?:\.[\w$]+)*\s*=\s*)", source)
-        if assignment:
-            source = source[assignment.end():]
-        config = json.loads(source.removesuffix(";"), object_pairs_hook=unique_object)
+        source = re.sub(rf"\A(?:\s|{JS_COMMENT})*", "", source)
+        runtime = re.match(r"window\s*\.\s*__env__\s*=", source)
+        require(runtime is not None, "运行配置必须使用 window.__env__ = { ... }")
+        config = json.loads(runtime_object_json(source[runtime.end():]), object_pairs_hook=unique_object)
         require(isinstance(config, dict), "配置必须是对象")
         return config
     except (OSError, ValueError) as exc:
@@ -92,7 +122,7 @@ def main():
         parser.error("page_name 必须是页面目录名或文件名")
     gaps = []
     snapshot = None
-    services = None
+    service_code = None
     try:
         root = args.frontend_root.resolve()
         files = list(project_files([root]))
@@ -108,14 +138,15 @@ def main():
                        else unique_file((path for path in files if path.name in CONFIG_NAMES), "运行配置"))
         require(root in config_path.resolve().parents, f"运行配置不在项目内：{config_path}")
         config = read_config(config_path)
-        identity = {"systemCode": config.get("systemCode"),
-                    "projectCode": config.get("projectCode"),
+        identity = {"systemCode": config.get("KNOWLEDGE_SYSTEM_CODE"),
+                    "projectCode": config.get("KNOWLEDGE_PROJECT_CODE"),
                     "pagePath": page.relative_to(root).as_posix()}
         missing = [key for key, value in identity.items() if not isinstance(value, str) or not value.strip()]
         require(not missing, f"{config_path} 缺少有效页面身份字段：{', '.join(missing)}")
-        services = config.get("services")
-        if services is None:
-            gaps.append("未提取到 services，请核对业务服务配置及请求封装")
+        service_code = config.get("KNOWLEDGE_SERVICE_CODE")
+        if not isinstance(service_code, str) or not service_code.strip():
+            gaps.append("缺少有效的 KNOWLEDGE_SERVICE_CODE，请核对运行配置及请求封装")
+            service_code = None
         verified = json.loads(args.verified, object_pairs_hook=unique_object)
         require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
         if args.registry:
@@ -146,7 +177,10 @@ def main():
     except (OSError, ValueError) as exc:
         gaps.append(str(exc))
 
-    print(json.dumps({"registrySnapshot": snapshot, "services": services, "gaps": gaps}, ensure_ascii=False))
+    result = {"registrySnapshot": snapshot, "gaps": gaps}
+    if service_code is not None:
+        result["serviceCode"] = service_code
+    print(json.dumps(result, ensure_ascii=False))
     return 0 if snapshot is not None else 1
 
 
