@@ -23,8 +23,9 @@ public interface KnowledgeMapper {
 
     void deleteComponent(@org.apache.ibatis.annotations.Param("componentId") String componentId);
 
-    void registerComponent(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,
-                           @org.apache.ibatis.annotations.Param("id") String id);
+    /** 批量幂等登记页面组件。 */
+    void registerComponents(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,
+            @org.apache.ibatis.annotations.Param("registrations") java.util.Map<String, String> registrations);
 
     /** 幂等登记项目身份，用于新项目首次纳管。 */
     void registerProject(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,

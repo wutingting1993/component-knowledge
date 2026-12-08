@@ -24,6 +24,12 @@
 
 [登记工具契约](contracts/register-page.md)
 
+## 批量登记组件
+
+成功确认页面登记后，用快照的 `systemCode`、`projectCode`、`pagePath` 和原始定位输出的 `registryPath`、`frontendRoot` 调用一次 [register_page_components](contracts/register-page-components.md)。桥接层从注册表读取全部组件 ID，服务复用已有登记并一次补齐缺失的身份，返回页面内组件 ID 到数据库 ID 的映射。传本轮 `reviewRunId` 并将快照文件复制到产物目录。映射键与定位快照不一致时，重新生成快照并核对范围后继续。
+
+组件候选使用新登记后的基准；交互归属和联动目标用映射中的正式 ID。获取不到映射时保留本地取证，标记依赖身份的候选，待服务恢复后重试同一页面的批量登记。知识草稿继续走审批流程。
+
 ## 构建快照
 
 脚本先在项目内查找 `components.registry.json`，再按页面目录名或入口文件名筛选有注册表关联的入口。优先使用页面入口同目录的注册表。注册表在页面子目录时，须有注册组件的源码路径指向该页面目录。多个候选时用 `--page-source` 或 `--registry` 消歧，显式指定的文件仍须满足关联校验。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
@@ -38,7 +44,7 @@ python3 build_registry_snapshot.py "$frontend_root" "$page_name" > "$knowledge_d
 
 配置使用 `window.__env__ = { KNOWLEDGE_SYSTEM_CODE: 'LQ13.03', KNOWLEDGE_PROJECT_CODE: 'report', KNOWLEDGE_SERVICE_CODE: 'report', }`。运行时对象可以使用注释、未加引号的字段、单引号字符串和尾逗号。脚本静态读取，遇到动态表达式时报告缺口。有效的 `KNOWLEDGE_SERVICE_CODE` 在输出顶层映射为 `serviceCode`。结合请求封装核对 `interfaces[].address`。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
 
-每份 `registrySnapshot` 包含页面身份和已确认的组件。可选的 `apiDependencies` 是对象数组，每项包含 `role`（`direct` 或 `upstream`）和非空 `apiId`。下面的依赖会在盘点范围的 `requiredItems` 中生成 `direct:search`。
+每份 `registrySnapshot` 包含页面身份和已确认的组件。可选的 `apiDependencies` 是对象数组，每项包含 `role`（`direct` 或 `upstream`）和非空 `apiId`。注册表的 `inherited` 表示通过上游组件获得数据，生成快照时转为 `upstream`。下面的依赖会在盘点范围的 `requiredItems` 中生成 `direct:search`。
 
 ```json
 {

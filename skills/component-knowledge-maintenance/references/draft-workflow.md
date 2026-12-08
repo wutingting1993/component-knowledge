@@ -8,6 +8,8 @@
 
 ## 2. 未登记组件的首次提交
 
+技能先用 [register_page_components](contracts/register-page-components.md) 取得页面全部组件的正式 ID，再按相同身份读取本轮目标的基准。即使组件刚登记，只要没有正式版本，仍使用首次基线工具。组件正文以已登记 ID 提出 `UPDATE`，同批交互和联动可直接填写登记结果中的正式 ID。以下临时键流程用于仍以首次草稿建立组件登记的既有调用。
+
 仅当 MCP 成功返回 `registrationObjectId: "new:component"`、无正式版本、`pendingDraftIds=[]` 且有 `sourceRevision` 时，使用未登记组件分支。页面或接口共享知识仍按已返回的身份和版本盘点。已有组件登记时继续使用数据库 ID。读取失败或缺少登记标识时，不自行构造临时组件身份。
 
 用首次提交工具传原始 `sourceRevision` 和同一有序接口列表。组件正文候选使用 `COMPONENT CREATE`，`objectId` 为 `new:component`，两项版本字段均为 null，`content.componentId` 仍为页面内组件 ID。指向新组件的 `APPLICABILITY.content.targetId`（仅当 targetType 为 COMPONENT）和 `COMPONENT_RELATION.content.targetComponentId` 可用同一临时键。本组件的 INTERACTION.content.componentId 必须使用正式数据库 ID。首次登记前仍要查完交互证据，标为已取证、待正式 ID。登记及回读后，用正式 ID 重读基准和现有草稿，合并交互及其依赖候选，重新校验并取得审批。其他对象按自身契约填写。首次草稿保存时建立组件登记，草稿随后被丢弃时登记保留。遇基准冲突时重新读取，再按最新登记和草稿合并规则处理。

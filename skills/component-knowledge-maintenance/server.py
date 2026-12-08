@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+from pathlib import Path
 import secrets
 import socket
 import sys
@@ -13,6 +14,7 @@ from urllib import error, parse, request
 
 import coverage_check
 import review_snapshots
+from build_registry_snapshot import ENTRY_SUFFIXES, REGISTRY_NAME, page_registries, read_components
 from project_files import verify_page_file
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -35,6 +37,7 @@ TOOLS = {
     "validate_knowledge_artifact": (None, ("reviewRunId", "snapshotId"), (), "从受控产物校验完整覆盖，签发原流程令牌"),
     "submit_knowledge_artifact": (None, ("reviewRunId", "snapshotId", "componentId", "coverageDigest", "approvalToken"), (), "提交获批产物中的单组件草稿，通过既有校验，不发布"),
     "register_page": ("register", (*SCOPE, "pagePath", "frontendRoot"), ("serviceCode", "serviceType", "localPath", "pageName", "pageDescription"), "核实前端项目内的页面入口文件后幂等登记，返回持久化身份"),
+    "register_page_components": ("components/register", (*SCOPE, "pagePath", "frontendRoot", "registryPath"), ("reviewRunId",), "一次登记页面注册表中的全部组件身份，返回正式组件 ID"),
 
     "read_component_knowledge": ("context", IDENTITY, ("interfaces", "reviewRunId"), "读取当前组件基准及完整知识，不发布"),
     "search_knowledge_objects": ("objects/search", SCOPE, ("objectType", "keyword", "offset", "limit"), "搜索同项目对象，结果不替代明确版本全文"),
@@ -57,7 +60,7 @@ TOOLS = {
 }
 DESTRUCTIVE_TOOLS = {"delete_legacy_record", "discard_knowledge_draft"}
 WRITE_TOOLS = ({name for name in TOOLS if name.startswith("submit_")} | _ADMIN_WRITE_TOOLS
-               | {"register_page", "publish_approved_draft"} | DESTRUCTIVE_TOOLS)
+               | {"register_page", "register_page_components", "publish_approved_draft"} | DESTRUCTIVE_TOOLS)
 
 
 def property_schema(name):
@@ -367,8 +370,20 @@ def call_tool(name, arguments):
         data = call_tool(tool, {**draft, "coveragePlan": plan, "coverageDigest": arguments["coverageDigest"],
                                 "approvalToken": arguments["approvalToken"]})
         return review_snapshots.save(tool, {key: draft[key] for key in IDENTITY}, data, review_run_id)
-    if name == "register_page":
-        verify_page_file(body.pop("frontendRoot"), body["pagePath"])
+    if name in ("register_page", "register_page_components"):
+        frontend_root = body.pop("frontendRoot")
+        verify_page_file(frontend_root, body["pagePath"])
+    if name == "register_page_components":
+        root = Path(frontend_root).expanduser().resolve()
+        page = root / body["pagePath"]
+        registry_path = body.pop("registryPath")
+        verify_page_file(frontend_root, registry_path)
+        registry = root / registry_path
+        coverage_check.require(page.suffix in ENTRY_SUFFIXES and registry.name == REGISTRY_NAME
+                               and page_registries([registry], page, root), "组件注册表不属于指定页面")
+        components = read_components(registry, {}, [])
+        coverage_check.require(bool(components) and "page" not in components, "页面组件注册表缺少有效组件 ID")
+        body["componentIds"] = sorted(components)
     if name == "submit_interaction_candidates":
         coverage_check.validate_interaction_changes(body["changes"], body["componentId"])
     if name.startswith("submit_"):
@@ -403,6 +418,11 @@ def call_tool(name, arguments):
     if name == "publish_approved_draft":
         consume_approval_target(arguments["approvalToken"], (arguments["componentId"], arguments["draftId"]))
     data = envelope.get("data")
+    if name == "register_page_components":
+        ids = data.get("componentDatabaseIds") if isinstance(data, dict) else None
+        coverage_check.require(isinstance(ids, dict) and set(ids) == set(body["componentIds"])
+                               and all(coverage_check.formal_id(value) for value in ids.values())
+                               and len(set(ids.values())) == len(ids), "组件批量登记未返回完整的正式 ID")
     if review_run_id is not None:
         return review_snapshots.save(name, body, data, review_run_id)
     return data

@@ -12,8 +12,8 @@ DOC = SKILL / "references" / "contracts" / "knowledge-ingestion.md"
 CONTROLLERS = ROOT / "src" / "main" / "java" / "com" / "cmbchina" / "adapter" / "knowledge" / "web"
 DTO_DIR = ROOT / "src" / "main" / "java" / "com" / "cmbchina" / "application" / "knowledge" / "api" / "dto" / "maintenance"
 LOCAL_FIELDS = {"coveragePlan", "coverageDigest", "approvalToken", "confirmWrite", "confirmPublish",
-                "confirmDiscard", "frontendRoot", "reviewRunId"}
-EXPECTED_TOOL_COUNT = 23
+                "confirmDiscard", "frontendRoot", "registryPath", "reviewRunId"}
+EXPECTED_TOOL_COUNT = 24
 
 
 def load_server():
@@ -138,6 +138,8 @@ def verify():
                 errors.append(f"{name} 后端缺少路由：{expected_route}")
             fields = legacy_fields if path.startswith("legacy/") else maintenance_fields
             forwarded = (set(required) | set(optional)) - LOCAL_FIELDS
+            if name == "register_page_components":
+                forwarded.add("componentIds")
             for field in sorted(forwarded - fields):
                 errors.append(f"{name} 参数 {field} 不在后端 DTO 中")
             if cells[2] != f"`/{path}`":

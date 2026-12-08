@@ -6,6 +6,7 @@
 
 | 阶段 | 写入表 | 触发 |
 |---|---|---|
+| 批量登记页面组件 | `knowledge_component` | `register_page_components` |
 | 候选提交 | `knowledge_change_draft`；首次登记另写 `knowledge_component` | `submit_initial_knowledge_draft` / `submit_knowledge_draft` / `submit_interaction_candidates` |
 | 发布 | `knowledge_object_version`、`knowledge_component_version`、`knowledge_component_reference`、`knowledge_change_draft`（置 PUBLISHED） | `publish_approved_draft` 或详情页发布 |
 | 交互回写 | `knowledge_component_interaction`、`knowledge_component_relation` | 发布事务内，由 `InteractionSyncSupport` 同事务执行 |
@@ -20,6 +21,7 @@
 | `knowledge_coverage_scope` | 本地 | [请求与响应](workflow-tools.md#knowledge_coverage_scope) |
 | `validate_knowledge_coverage` | 本地 | [请求与响应](workflow-tools.md#validate_knowledge_coverage) |
 | `register_page` | `/register` | [请求与响应](register-page.md) |
+| `register_page_components` | `/components/register` | [请求与响应](register-page-components.md) |
 | `read_component_knowledge` | `/context` | [请求与响应](read-component-knowledge.md) |
 | `search_knowledge_objects` | `/objects/search` | [请求与响应](search-knowledge-objects.md) |
 | `read_component_interactions` | `/interactions/graph` | [请求与响应](interaction-graph.md#read_component_interactions) |

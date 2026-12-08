@@ -94,7 +94,12 @@ def read_components(path, verified, gaps):
             if not component[field]:
                 gaps.append(f"{component_id} 缺少 {field}")
         if "apiDependencies" in entry:
-            component["apiDependencies"] = entry["apiDependencies"]
+            dependencies = entry["apiDependencies"]
+            if isinstance(dependencies, list):
+                dependencies = [{**dependency, "role": "upstream"}
+                                if isinstance(dependency, dict) and dependency.get("role") == "inherited"
+                                else dependency for dependency in dependencies]
+            component["apiDependencies"] = dependencies
         components[component_id] = component
     require(verified.keys() <= components.keys(), "补录包含未登记的组件 ID")
     return components
@@ -108,6 +113,14 @@ def registry_mentions_page(registry, page, root):
     return any(isinstance(component.get("source"), str)
                and page.parent in (root / component["source"]).resolve().parents
                for component in components.values())
+
+
+def page_registries(registries, page, root):
+    matches = [registry for registry in registries if registry.parent == page.parent]
+    if not matches and page.parent != root:
+        matches = [registry for registry in registries if page.parent in registry.parents
+                   and registry_mentions_page(registry, page, root)]
+    return matches
 
 
 def locate_registered_page(args, root, files):
@@ -131,10 +144,7 @@ def locate_registered_page(args, root, files):
     bindings = {}
     for page in pages:
         require(root in page.parents and page.suffix in ENTRY_SUFFIXES, f"无效的项目页面入口：{page}")
-        matches = [registry for registry in registries if registry.parent == page.parent]
-        if not matches and page.parent != root:
-            matches = [registry for registry in registries if page.parent in registry.parents
-                       and registry_mentions_page(registry, page, root)]
+        matches = page_registries(registries, page, root)
         if matches:
             bindings[page] = matches
 

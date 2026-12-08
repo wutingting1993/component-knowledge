@@ -532,9 +532,10 @@ identity 的业务字段见首次或增量提交文档。payload、requestDigest
 | 字段 | 类型 | 必填 | 可空 | 值的来源或规则 |
 | --- | --- | --- | --- | --- |
 | `items` | 对象 | 是 | 否 | 按必查项键索引的逐项盘点结论。 |
-| `review` | 对象 | 本技能生成的计划是 | 否 | 指标、联动、接口复核和入站出站结论。 |
+| `review` | 对象 | 本技能生成且无 `validationError` 时必填 | 否 | 指标、联动、接口复核和入站出站结论。 |
 | `request` | 对象或 null | 是 | 是 | 组件的完整业务提交请求。无可提交请求时为 null。 |
 | `proposedChanges` | Change[] | 离线盘点按产物提供 | 否 | 离线候选。 |
+| `validationError` | 非空字符串 | 否 | 否 | 单组件校验失败原因。该记录只含 `validationError`、`items` 和 `request`，所有必查项标为 `blocked`，`evidence` 填该原因，`changeIds` 为空，`request` 为 null。 |
 
 ## 覆盖项
 

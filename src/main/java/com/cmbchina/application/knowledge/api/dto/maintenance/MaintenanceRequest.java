@@ -18,6 +18,8 @@ public class MaintenanceRequest {
     private String projectCode;
     private String pagePath;
     private String componentId;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private java.util.List<String> componentIds;
     private String serviceCode;
     private String serviceType;
     private String localPath;

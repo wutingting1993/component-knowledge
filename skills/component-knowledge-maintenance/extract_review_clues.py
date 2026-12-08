@@ -156,6 +156,35 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def read_context_files(path, identity, component, row):
+    require("contextSnapshot" in row and row.keys() <= {"contextSnapshot", "pendingSnapshot"},
+            "必须提供组件基准快照，且不能混用 MCP 快照和内联基准")
+    require(all(isinstance(value, str) and value for value in row.values()), "MCP 快照路径必须为非空字符串")
+    context = json.loads((path.parent / row["contextSnapshot"]).read_text(encoding="utf-8"))
+    expected = {key: identity[key] for key in PAGE_KEYS}
+    expected["componentId"] = component
+    require(isinstance(context, dict) and context.get("tool") == "read_component_knowledge"
+            and isinstance(context.get("arguments"), dict) and isinstance(context.get("reviewRunId"), str)
+            and bool(context["reviewRunId"].strip())
+            and all(context["arguments"].get(key) == value for key, value in expected.items())
+            and isinstance(context.get("data"), dict), f"{component} 的 MCP 基准类型或身份不匹配")
+    baseline = {"context": context["data"]}
+    if "interfaces" in context["arguments"]:
+        baseline["interfaces"] = context["arguments"]["interfaces"]
+    if "pendingSnapshot" in row:
+        pending = json.loads((path.parent / row["pendingSnapshot"]).read_text(encoding="utf-8"))
+        require(isinstance(pending, dict) and pending.get("tool") == "read_knowledge_draft"
+                and pending.get("reviewRunId") == context.get("reviewRunId")
+                and isinstance(pending.get("arguments"), dict) and isinstance(pending.get("data"), dict)
+                and isinstance(pending["data"].get("id"), str)
+                and pending["arguments"].get("draftId") == pending["data"]["id"]
+                and all(pending["arguments"].get(key) == expected[key] for key in ("systemCode", "projectCode"))
+                and context["data"].get("pendingDraftIds") == [pending["data"]["id"]],
+                f"{component} 的待审草稿快照与 MCP 基准不匹配")
+        baseline["pending"] = pending["data"]
+    return baseline, context["reviewRunId"]
+
+
 def load_contexts(path, identity):
     contexts = json.loads(path.read_text(encoding="utf-8"))
     require(isinstance(contexts, dict), "服务基准必须按组件 ID 索引")
@@ -163,34 +192,14 @@ def load_contexts(path, identity):
     for component, row in contexts.items():
         if not isinstance(row, dict) or not {"contextSnapshot", "pendingSnapshot"} & row.keys():
             continue
-        require("contextSnapshot" in row and row.keys() <= {"contextSnapshot", "pendingSnapshot"},
-                "必须提供组件基准快照，且不能混用 MCP 快照和内联基准")
-        require(all(isinstance(value, str) and value for value in row.values()), "MCP 快照路径必须为非空字符串")
-        context = json.loads((path.parent / row["contextSnapshot"]).read_text(encoding="utf-8"))
-        expected = {key: identity[key] for key in PAGE_KEYS}
-        expected["componentId"] = component
-        require(isinstance(context, dict) and context.get("tool") == "read_component_knowledge"
-                and isinstance(context.get("arguments"), dict) and isinstance(context.get("reviewRunId"), str)
-                and bool(context["reviewRunId"].strip())
-                and all(context["arguments"].get(key) == value for key, value in expected.items())
-                and isinstance(context.get("data"), dict), f"{component} 的 MCP 基准类型或身份不匹配")
+        try:
+            baseline, run_id = read_context_files(path, identity, component, row)
+        except (OSError, ValueError) as exc:
+            contexts[component] = {"snapshotError": str(exc)}
+            continue
         if review_run_id is None:
-            review_run_id = context["reviewRunId"]
-        require(context["reviewRunId"] == review_run_id, f"{component} 的基准快照来自不同整理任务")
-        baseline = {"context": context["data"]}
-        if "interfaces" in context["arguments"]:
-            baseline["interfaces"] = context["arguments"]["interfaces"]
-        if "pendingSnapshot" in row:
-            pending = json.loads((path.parent / row["pendingSnapshot"]).read_text(encoding="utf-8"))
-            require(isinstance(pending, dict) and pending.get("tool") == "read_knowledge_draft"
-                    and pending.get("reviewRunId") == context.get("reviewRunId")
-                    and isinstance(pending.get("arguments"), dict) and isinstance(pending.get("data"), dict)
-                    and isinstance(pending["data"].get("id"), str)
-                    and pending["arguments"].get("draftId") == pending["data"]["id"]
-                    and all(pending["arguments"].get(key) == expected[key] for key in ("systemCode", "projectCode"))
-                    and context["data"].get("pendingDraftIds") == [pending["data"]["id"]],
-                    f"{component} 的待审草稿快照与 MCP 基准不匹配")
-            baseline["pending"] = pending["data"]
+            review_run_id = run_id
+        require(run_id == review_run_id, f"{component} 的基准快照来自不同整理任务")
         contexts[component] = baseline
     return contexts
 

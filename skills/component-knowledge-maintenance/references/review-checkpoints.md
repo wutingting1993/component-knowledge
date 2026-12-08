@@ -36,6 +36,8 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proj
   --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" > "$knowledge_dir/submission.json"
 ```
 
+单个组件的盘点或基准校验失败时，在产物中查看对应阻塞原因。修复原 `inventory.json` 或基准文件后重跑，其他已通过的组件可以继续审批。整页范围不一致、取证来源变化或尚未消解的共享对象冲突仍须先修复。
+
 ### 简化填写
 
 填写组件行的 `findings`。键是准备阶段列出的盘点键，值为本次业务判定。使用简化填写的盘点项保留原模板的空状态，由脚本补齐 `items`、候选 ID 和证据关联。
@@ -53,7 +55,7 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proj
 }
 ```
 
-组件说明候选可以省略 `change`。离线时先生成待核实服务状态的预览。在线时脚本根据基准生成首次组件候选、复用说明一致的首次待审候选，或只更新正式正文的说明并保留其他字段。正式说明一致时跳过该候选。已登记但未发布且需要修改旧正文时，需提供已核实的组件身份和完整 `change`。其他对象的候选通过 `change` 填写操作、对象身份和所需正文。现有详细填写方式仍可使用。
+组件说明候选可以省略 `change`。离线时先生成待核实服务状态的预览。在线时脚本根据基准生成首次候选或复用说明一致的首次待审候选。已登记且无待审草稿时，使用现有数据库 ID 更新说明并保留已核实的其他字段；已有正式版本时同样只更新说明。说明一致时跳过该候选。其他对象的候选通过 `change` 填写操作、对象身份和所需正文。现有详细填写方式仍可使用。
 
 盘点处置值沿用 `candidate`、`unchanged`、`inapplicable` 和 `blocked`。受阻用 `gap` 写明原因及补齐条件。联动入站和出站结论可写在 `findings.INTERACTION.directions`。已发现的指标口径、双向联动或 DTO 字段仍须填写对应证据，脚本会继续检查。
 

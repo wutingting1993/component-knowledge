@@ -24,7 +24,7 @@
 
 初次基线请求省略 `baseVersionId` 与 `meta`。若读取得到 `registrationObjectId: "new:component"`，用该值作为 `COMPONENT CREATE` 的 `objectId`，`baseObjectVersionId` 和 `targetVersionId` 均传 `null`。同一草稿中，`APPLICABILITY` 的组件 `targetId` 和 `COMPONENT_RELATION.targetComponentId` 可以复用此临时键。后端将组件候选转为对登记 ID 的 `UPDATE`，并绑定这两类引用。
 
-`INTERACTION.content.componentId` 需要已有的正式组件数据库 ID。归属于本次新登记组件的交互应等登记成功和回读后，再按最新组件基准及待审核草稿状态提交。
+`INTERACTION.content.componentId` 需要已有的正式组件数据库 ID。使用 [register_page_components](register-page-components.md) 提前取得 ID 后，读取登记后的基准，可将交互及联动纳入同一份首次草稿。沿用随首次草稿登记组件的调用，须在登记及回读后再提交依赖正式 ID 的交互。
 
 ### 生成完整 MCP 调用
 

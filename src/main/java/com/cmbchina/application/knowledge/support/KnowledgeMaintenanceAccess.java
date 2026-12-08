@@ -15,6 +15,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Value;
@@ -87,6 +89,37 @@ public class KnowledgeMaintenanceAccess {
     public KnowledgeVersionQuery registerComponent(MaintenanceRequest request) {
         data.registerComponent(identity(request), com.cmbchina.infrastructure.common.util.CUuid.nextId());
         return component(request);
+    }
+
+    /** 批量建立组件身份，按页面内标识返回实际持久化 ID。 */
+    public ObjectNode registerComponents(MaintenanceRequest request) {
+        json.require(enabled, ResponseEnum.KNOWLEDGE_DISABLED);
+        validateRegistrationField(request.getSystemCode(), 64);
+        validateRegistrationField(request.getProjectCode(), 64);
+        validateRegistrationField(request.getPagePath(), 255);
+        List<String> componentIds = request.getComponentIds();
+        json.require(componentIds != null && !componentIds.isEmpty(), ResponseEnum.VALIDATION_ERROR);
+        Map<String, String> registrations = new TreeMap<>();
+        for (String key : componentIds) {
+            validateRegistrationField(key, 128);
+            json.require(!registrations.containsKey(key), ResponseEnum.VALIDATION_ERROR);
+            registrations.put(key, com.cmbchina.infrastructure.common.util.CUuid.nextId());
+        }
+        KnowledgeQuery page = identity(request);
+        json.require(data.pages(page).size() == 1, ResponseEnum.KNOWLEDGE_NOT_FOUND);
+        data.registerComponents(page, registrations);
+        ObjectNode databaseIds = json.object();
+        for (KnowledgeItem component : data.pageComponents(page)) {
+            if (registrations.containsKey(component.getComponentKey())) {
+                databaseIds.put(component.getComponentKey(), component.getId());
+            }
+        }
+        json.require(databaseIds.size() == registrations.size(), ResponseEnum.KNOWLEDGE_NOT_FOUND);
+        return json.object().set("componentDatabaseIds", databaseIds);
+    }
+
+    private void validateRegistrationField(String value, int maxLength) {
+        json.require(json.text(value) && value.length() <= maxLength, ResponseEnum.VALIDATION_ERROR);
     }
 
     /** 幂等登记项目、服务与页面，返回 {projectId,pageId,serviceId}。 */

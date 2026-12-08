@@ -50,4 +50,7 @@ public interface KnowledgeMaintenanceApplicationService {
 
     /** 幂等登记项目、服务与页面，供新项目首次纳管。 */
     JsonNode registerPage(MaintenanceRequest request);
+
+    /** 批量登记组件身份并返回持久化的数据库 ID。 */
+    JsonNode registerComponents(MaintenanceRequest request);
 }

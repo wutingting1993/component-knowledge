@@ -21,7 +21,8 @@ description: Use when the user explicitly asks to organize or update a component
 
 1. 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py` 并保存输出，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
 2. 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page` 并回读，随后继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
-3. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
+3. 页面已登记后，调用一次 MCP [`register_page_components`](references/contracts/register-page-components.md)，幂等登记该页面注册表里的全部组件，无需单独审批身份登记。保存工具返回的正式 ID 映射，供后续交互和联动候选使用。每个目标页面调用一次；即使只整理指定组件，整理和审批仍限于原盘点范围。 [批量登记组件](references/coverage-bindings.md#批量登记组件)
+4. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
 ### 更新待办
 
@@ -85,4 +86,4 @@ description: Use when the user explicitly asks to organize or update a component
 
 用 `read_knowledge_draft` 回读并逐字段对照实际发送的 Change，核实身份、基准、服务允许的 ID 映射和问题列表。正式 ID 使已取证的交互可以入稿时，继续只读准备后续候选，更新基准和覆盖校验后进入审批。最终汇报逐项结论、已提交变更、草稿状态与审核链接，以及遗留事项。发布必须由用户明确批准：可在详情页确认，也可在用户明确要求发布后用 [publish_approved_draft](references/contracts/knowledge-ingestion.md) 执行，工具要求 `confirmPublish=true` 与校验令牌。入库链路、18 张表写入路径与基础表核验工具见 [knowledge-ingestion](references/contracts/knowledge-ingestion.md)。交互回写后仍以交互图版本对象为验证基准；legacy 只读工具用于核验，写工具只用于基础数据准备且需管理开关，禁止任意 HTTP 绕过。
 
-首次草稿保存时即建立组件登记。回读取得数据库 ID 后，重新读取上下文和待审草稿，按 `waitFor` 核实依赖。若仍无正式版本，合并已保存候选与新交互候选后继续走首次基线工具。交互与引用它的联动使用同批候选。
+首次整理使用页面批量登记取得的组件数据库 ID。无正式版本时走首次基线工具；交互与引用它的联动使用同批候选。批量登记暂不可用且依赖正式 ID 的盘点项，按 `waitFor` 保留证据和恢复条件。
