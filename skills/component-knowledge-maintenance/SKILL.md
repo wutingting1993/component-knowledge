@@ -34,11 +34,13 @@ description: Use when the user explicitly asks to organize or update a component
 
 开始取证前必读[存量与取证规则](references/evidence.md)第 1–2 节，按其中的盘点口径和证据要求执行。
 
+生成 `inventory.json` 后，主 Agent 根据盘点键和入口线索建立[取证队列](references/bounded-evidence.md#2-派发与交接)。**深入读取源码前，有两个或更多互不依赖的任务就绪且子 Agent 工具可用时，主 Agent 必须调用工具，按可用席位启动多个子 Agent，再继续详细取证。** 依赖未齐时只补派发所需的线索，任务就绪后立即派发。只有一个轻量任务、任务须顺序执行或子 Agent 无法启动时，按原有预算和检查点顺序取证，并在待办中记录原因。
+
+子 Agent 按任务分配独立上下文和结果文件，只回传简短摘要和路径。主 Agent 核验结果、更新待办、补发就绪任务，并负责覆盖校验、审批、MCP 提交与回读。
+
 总结知识前，用本地盘点脚本发现并读取涉及项目中的 `GLOSSARY.md`，采用其中定义的术语和业务口径。脚本查找 `.scratch` 中的 `spec.md` 和 `knowledge.md`，自动读取与页面同名的主题。其余主题按发现的路径核对相关性后选用。`issues/` 目录记录实施步骤，查找和读取时跳过整个目录。
 
 知识服务尚不可用时，继续使用本地盘点记录生成离线候选和缺口。存量状态写为待核对，保留已证实的源码事实。词汇表提供术语定义，规格提供预期要求，现行行为以实现为证据，冲突逐项记录。
-
-按[有界取证与并行调度](references/bounded-evidence.md)建立任务队列。先从组件入口定位请求和联动，再按盘点项读取命中的方法、状态链和字段，每完成一项写入检查点。两个以上独立任务就绪且有可用子 Agent 时并行派发，每个子 Agent 用新上下文完成一个任务。有任务结束就补发；超预算的余项按检查点交给新的子 Agent。主 Agent 合并结果、核对完整覆盖并负责审批与提交。
 
 沿前端装配、状态、回调和请求追到后端路由、业务计算、查询、DTO、校验与序列化。分别列出直接接口、上游接口及新发现的接口。用已核实的有序方法和服务地址调用 [read_component_knowledge](references/contracts/read-component-knowledge.md)，不传 meta。涉及交互与联动时，用 [read_component_interactions](references/contracts/interaction-graph.md) 读取当前或指定版本交互图，以版本图而非旧表为取证基准。接口列表变化时，用更新后的有序清单重新读取，核对新接口及最新存量；首次基线使用新 sourceRevision。若候选或基准已经获批且发生变化，重新校验和审批。
 
