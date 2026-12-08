@@ -31,10 +31,10 @@
 从技能目录运行只读脚本。每次处理一页。
 
 ```sh
-python3 build_registry_snapshot.py "$frontend_root" "$page_name"
+python3 build_registry_snapshot.py "$frontend_root" "$page_name" > "$knowledge_dir/registry.json"
 ```
 
-指定组件时追加 `--component-id "$component_id"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。
+`knowledge_dir` 按[产物目录](review-checkpoints.md#产物目录)设置。指定组件时传 `--component-id "$component_id"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。
 
 配置使用 `window.__env__ = { KNOWLEDGE_SYSTEM_CODE: 'LQ13.03', KNOWLEDGE_PROJECT_CODE: 'report', KNOWLEDGE_SERVICE_CODE: 'report', }`。运行时对象可以使用注释、未加引号的字段、单引号字符串和尾逗号。脚本静态读取，遇到动态表达式时报告缺口。有效的 `KNOWLEDGE_SERVICE_CODE` 在输出顶层映射为 `serviceCode`。结合请求封装核对 `interfaces[].address`。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
 

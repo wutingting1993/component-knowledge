@@ -25,7 +25,7 @@
 将新读取的成功 MCP 上下文保存为 JSON。每次提交前使用本轮获批时保存的计划和摘要运行：
 
 ```shell
-python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获批coverageDigest --component MetricsStrip --context fresh-context.json
+python3 check_submission_baseline.py --plan "$knowledge_dir/coverage-plan.json" --digest 已获批coverageDigest --component MetricsStrip --context "$knowledge_dir/fresh-context.json"
 ```
 
 `coverage-plan.json` 保存本地产物的 `coveragePlan` 对象。`--digest` 使用该产物的 `coverageDigest`。首次基线重读须沿用获批计划中的有序接口。若有唯一待审草稿，加传 `--approved-pending` 与 `--pending`，分别保存获批产物 `approvedPending` 中对应组件的快照和提交前新回读的草稿。脚本核对覆盖摘要、正式或首次基准及待审草稿快照。MCP 读取、接口清单核对和审批仍由执行者完成。
@@ -48,7 +48,7 @@ python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获�
 
 将实际发送的 MCP 请求参数和 `read_knowledge_draft` 返回的 `content[0].text` 解码后分别保存为 JSON。
 
-通过[大产物入口](contracts/bounded-read.md#大产物校验与提交)提交时，从获批产物中提取该组件的 `request` 作为实际发送内容，从提交结果快照及按草稿 ID 读取的快照中取 `data`。用本地程序直接保存这两个 JSON 正文。提交前重新读取基准并与获批基准比对时，也将快照 `data` 交给现有检查脚本。需要跨上下文续办时，将获批的产物和人工修订比较快照保存到本任务的本地目录，重连后以新快照核对变化。
+通过[大产物入口](contracts/bounded-read.md#大产物校验与提交)提交时，从获批产物中提取该组件的 `request` 作为实际发送内容，从提交结果快照及按草稿 ID 读取的快照中取 `data`。用本地程序直接将这两个 JSON 正文保存到[本轮产物目录](review-checkpoints.md#产物目录)。提交前重新读取基准并与获批基准比对时，也将快照 `data` 交给现有检查脚本。跨上下文续办时，复用该目录中的获批产物和人工修订比较快照，重连后以新快照核对变化。
 
 使用提交响应确认的草稿 ID 执行回读检查。
 
