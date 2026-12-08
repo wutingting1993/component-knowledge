@@ -17,7 +17,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 定位并建立盘点清单
 
-1. 根据会话和实际装配定位前端项目和页面，运行 `build_registry_snapshot.py`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。有歧义时指定实际配置或页面入口文件后重跑。脚本未生成有效身份时，记录缺口并暂停页面查询、登记和草稿提交。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
+1. 根据会话和实际装配定位前端项目和页面，运行 `build_registry_snapshot.py` 并保存输出。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看身份和组件索引。有歧义时指定实际配置或页面入口文件后重跑。脚本未生成有效身份时，记录缺口并暂停页面查询、登记和草稿提交。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
 2. 用脚本身份精确查询 `PAGE`。已有登记时复用，查不到时按页面登记规则处理旧路由或登记新页面。 [页面登记](references/coverage-bindings.md#页面登记)
 3. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。未登记的内部模块仍可作为取证来源。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
@@ -31,9 +31,11 @@ description: Use when the user explicitly asks to organize or update a component
 
 知识服务尚不可用时，继续使用本地盘点记录生成离线候选和缺口。存量状态写为待核对，保留已证实的源码事实。词汇表提供术语定义，规格提供预期要求，现行行为以实现为证据，冲突逐项记录。
 
-同批读取路径已知且互不依赖的文件。先从组件入口定位并同批读已知的 hook、API 封装和类型。确认实际接口后，同批读已定位的 Controller、Service、Mapper 和 DTO。下一批只跟进本批发现且会影响盘点结论的依赖。各阶段在触发时读取对应章节和工具契约。
+按[有界取证与并行调度](references/bounded-evidence.md)建立任务队列。先从组件入口定位请求和联动，再按盘点项读取命中的方法、状态链和字段，每完成一项写入检查点。两个以上独立任务就绪且有可用子 Agent 时并行派发，每个子 Agent 用新上下文完成一个任务。有任务结束就补发；超预算的余项按检查点交给新的子 Agent。主 Agent 合并结果、核对完整覆盖并负责审批与提交。
 
 沿前端装配、状态、回调和请求追到后端路由、业务计算、查询、DTO、校验与序列化。分别列出直接接口、上游接口及新发现的接口。用已核实的有序方法和服务地址调用 [read_component_knowledge](references/contracts/read-component-knowledge.md)，不传 meta。涉及交互与联动时，用 [read_component_interactions](references/contracts/interaction-graph.md) 读取当前或指定版本交互图，以版本图而非旧表为取证基准。接口列表变化时，用更新后的有序清单重新读取，核对新接口及最新存量；首次基线使用新 sourceRevision。若候选或基准已经获批且发生变化，重新校验和审批。
+
+存量、交互图、明确版本正文和待审草稿统一使用同一 `reviewRunId` 请求[有界快照](references/contracts/bounded-read.md)，逐对象或字段查看。完整基准由本地脚本校验和比对。桥接不支持有界模式时先使用已有分页或明确版本工具，无法安全获取的正文记录为具体缺口。
 
 首次整理先按页面汇总范围内的接口、指标和联动，再按组件记录用途、差异与关联。共享实现核对一次，逐组件复用证据。按[提取器示例](references/review-checkpoints.md)第 1 节收集线索，`--dto` 的接口键从当前盘点范围的 `requiredItems` 原样复制。对照相关实现纠正误报、补齐遗漏。
 
@@ -52,6 +54,8 @@ description: Use when the user explicitly asks to organize or update a component
 审批前必须通过[本地校验](references/review-checkpoints.md)，使用脚本生成的候选与摘要。向用户确认前核实证据支持实际结论。服务基准传入后，脚本保留完整旧草稿的候选，并列出 `submissionReady`、`submissionBlocked` 和原因。只为本批可提交组件申请提交审批，再按提交协议获取 approvalToken。
 
 用 `extract_review_clues.py --check-plan inventory.json --contexts contexts.json` 加上与准备阶段相同的范围及取证参数，生成提交用的 `coveragePlan`。用产物中的 `coveragePlan` 调用 `validate_knowledge_coverage`，并从同一产物原样取出组件的 `request` 作为提交参数。首次基线的请求由脚本填入 `sourceRevision` 和有序 `interfaces`，正式版增量请求由脚本填入 `baseVersionId`。收到缺项报错时，按消息中的具体键修正 `inventory.json` 再重新生成。
+
+完整覆盖计划或请求超出输出预算时，使用[大产物校验与提交](references/contracts/bounded-read.md#大产物校验与提交)的引用方式，沿用同一审批和基准核对步骤。
 
 ## 4. 连续推进至交回节点
 

@@ -3,6 +3,8 @@
 
 后端 POST `/api/v1/knowledge/maintenance/context`。
 
+MCP 可选 `reviewRunId` 启用[有界快照](bounded-read.md)，桥接层保留完整基准和实际接口顺序。
+
 ## 请求
 
 必填非空字符串：systemCode（系统编码）、projectCode（项目编码）、pagePath（页面入口文件相对前端项目根目录的路径）、componentId（页面内组件标识）。 可选 interfaces 为数组，每项只含必填非空字符串 method（HTTP 方法）和 address（服务标识地址）；明确无接口时传 []。 不接受 meta 或 versionId。

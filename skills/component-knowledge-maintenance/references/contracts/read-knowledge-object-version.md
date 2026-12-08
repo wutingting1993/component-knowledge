@@ -1,4 +1,6 @@
 # read_knowledge_object_version
+
+MCP 可选 `reviewRunId` 启用[有界快照](bounded-read.md)，可按字段读取固定版本。
 通用字段、content 类型、Change、Draft 与错误码见 [common-schema.md](common-schema.md)。
 
 后端 POST `/api/v1/knowledge/maintenance/objects/version`。

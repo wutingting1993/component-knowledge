@@ -46,7 +46,11 @@ python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获�
 
 宣布整理完成前必须校验完整证据链。按对象和接口逐项串起：盘点范围和定位依据 → MCP 存量身份及固定版本（无登记时记录查询结果）→ 已核对的会话、meta、前后端代码或契约及具体位置 → 实质差异或无变化的判断 → 候选操作或无需提交的依据 → 提交后的草稿回读结果（无变更时记录零候选核对结果）。证据需能支持对应结论，标明 FACT、INFERENCE 或 REQUIREMENT。接口证据须覆盖实际调用到后端处理及逐层字段；规则证据须追到实际计算或状态来源。提交后以实际发送的 Change 清单为预期，通过 MCP 按草稿 ID 重新读取知识库中保存的草稿。核对组件身份和基准版本，按 changeId 逐项检查数量、操作、对象 ID、基准及目标版本、完整 content（含嵌套字段）、证据、分组和确认状态，并检查服务返回的问题。仅接受契约明确规定的服务端标识映射或规范化，记录差异及其依据。提交接口返回成功只表明服务已受理，回读一致才可报告草稿保存校验通过。
 
-将实际发送的 MCP 请求参数和 `read_knowledge_draft` 返回的 `content[0].text` 解码后分别保存为 JSON，使用提交响应确认的草稿 ID 运行：
+将实际发送的 MCP 请求参数和 `read_knowledge_draft` 返回的 `content[0].text` 解码后分别保存为 JSON。
+
+通过[大产物入口](contracts/bounded-read.md#大产物校验与提交)提交时，从获批产物中提取该组件的 `request` 作为实际发送内容，从提交结果快照及按草稿 ID 读取的快照中取 `data`。用本地程序直接保存这两个 JSON 正文。提交前重新读取基准并与获批基准比对时，也将快照 `data` 交给现有检查脚本。需要跨上下文续办时，将获批的产物和人工修订比较快照保存到本任务的本地目录，重连后以新快照核对变化。
+
+使用提交响应确认的草稿 ID 执行回读检查。
 
 ```shell
 python3 check_draft_readback.py --request sent-request.json --readback readback.json --draft-id D1

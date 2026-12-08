@@ -20,15 +20,18 @@
 | `knowledge_coverage_scope` | systemCode, projectCode, pagePath, root | registrySnapshot | 本地 | 生成整理清单 |
 | `validate_knowledge_coverage` | systemCode, projectCode, pagePath, coveragePlan | — | 本地 | 返回 coverageDigest 与 approvalToken |
 | `register_page` | systemCode, projectCode, pagePath, frontendRoot | serviceCode, serviceType, localPath, pageName, pageDescription | `/register` | 桥接脚本校验页面入口文件后，经明确授权幂等登记页面、项目和服务 |
-| `read_component_knowledge` | systemCode, projectCode, pagePath, componentId | interfaces | `/context` | 读当前组件基准 |
+| `read_component_knowledge` | systemCode, projectCode, pagePath, componentId | interfaces, reviewRunId | `/context` | 读当前组件基准 |
 | `search_knowledge_objects` | systemCode, projectCode | objectType, keyword, offset, limit | `/objects/search` | 搜索对象 |
-| `read_component_interactions` | systemCode, projectCode, pagePath, componentId | versionId | `/interactions/graph` | 读交互图 |
-| `read_knowledge_object_version` | systemCode, projectCode, objectType, objectId, versionId | — | `/objects/version` | 读明确版本正文 |
+| `read_component_interactions` | systemCode, projectCode, pagePath, componentId | versionId, reviewRunId | `/interactions/graph` | 读交互图 |
+| `read_knowledge_object_version` | systemCode, projectCode, objectType, objectId, versionId | reviewRunId | `/objects/version` | 读明确版本正文 |
 | `list_knowledge_object_versions` | systemCode, projectCode, objectType, objectId | offset, limit | `/objects/history` | 列对象历史 |
 | `submit_knowledge_draft` | systemCode, projectCode, pagePath, componentId, requestId, baseVersionId, changes, coveragePlan, coverageDigest, expectedPendingDraft, approvalToken | — | `/drafts/create` | 提交会话候选 |
 | `submit_interaction_candidates` | systemCode, projectCode, pagePath, componentId, requestId, baseVersionId, changes, coveragePlan, coverageDigest, expectedPendingDraft, approvalToken | — | `/drafts/create` | 提交交互候选 |
 | `submit_initial_knowledge_draft` | systemCode, projectCode, pagePath, componentId, requestId, sourceRevision, interfaces, changes, coveragePlan, coverageDigest, expectedPendingDraft, approvalToken | — | `/baseline` | 提交首次基线 |
-| `read_knowledge_draft` | systemCode, projectCode, draftId | — | `/drafts/read` | 读草稿与审核地址 |
+| `read_knowledge_draft` | systemCode, projectCode, draftId | reviewRunId | `/drafts/read` | 读草稿与审核地址 |
+| `read_knowledge_snapshot` | reviewRunId, snapshotId, section | offset | — | [分片读取固定快照](bounded-read.md) |
+| `validate_knowledge_artifact` | reviewRunId, snapshotId | — | — | [校验完整提交产物](bounded-read.md#大产物校验与提交) |
+| `submit_knowledge_artifact` | reviewRunId, snapshotId, componentId, coverageDigest, approvalToken | — | — | [从获批产物提交组件草稿](bounded-read.md#大产物校验与提交) |
 | `list_knowledge_drafts` | systemCode, projectCode, pagePath, componentId | offset, limit | `/drafts/list` | 发现待确认草稿 |
 | `list_component_versions` | systemCode, projectCode, pagePath, componentId | offset, limit | `/versions` | 核验正式版本 |
 | `read_legacy_record` | entity, keys | — | `/legacy/get` | 只读核验基础表单行 |

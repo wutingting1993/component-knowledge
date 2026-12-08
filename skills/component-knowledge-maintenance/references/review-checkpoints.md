@@ -20,6 +20,8 @@ python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to
 
 服务可用后，为本批拟提交的组件读取最新基准。把结果按组件 ID 存入 `contexts.json`，每项包含 `context`（成功读取的正文），首次基线时带 `interfaces`（读取时采用的完整有序清单），唯一待审草稿存在时附 `pending`（完整草稿快照）。校验命令加 `--contexts contexts.json` 后，脚本保留旧草稿中的有效候选。基准缺失、草稿冲突等原因进入 `submissionBlocked`。只有 `submissionReady` 的组件会生成请求，原始盘点和受阻条目的证据继续保留。批准时记录 `reviewDigest`，提交前以同一组参数加 `--approved-digest` 重跑，再按[草稿流程](draft-workflow.md)核对最新基准。
 
+使用[有界快照](contracts/bounded-read.md)时，`contexts.json` 中对应组件填写 `{"contextSnapshot":"/path/to/context.json","pendingSnapshot":"/path/to/pending.json"}`。值直接取工具返回的 `artifactPath`，没有唯一待审草稿时省略 `pendingSnapshot`。脚本核对页面、组件、草稿身份和任务标识，从实际请求提取完整有序接口清单，并加载完整基准用于校验。覆盖计划和请求超出单次上下文预算时，使用[大产物校验与提交](contracts/bounded-read.md#大产物校验与提交)。
+
 以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source` 或 `--dto`，也在这里原样保留。
 
 ```sh

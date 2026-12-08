@@ -12,6 +12,7 @@ import time
 from urllib import error, parse, request
 
 import coverage_check
+import review_snapshots
 from project_files import verify_page_file
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -31,17 +32,20 @@ _APPROVAL_TOKENS = {}
 TOOLS = {
     "knowledge_coverage_scope": (None, (*SCOPE, "pagePath", "root"), ("registrySnapshot",), "从注册表生成整理清单"),
     "validate_knowledge_coverage": (None, (*SCOPE, "pagePath", "coveragePlan"), (), "检查整批覆盖和候选，返回审批汇总所用摘要"),
+    "validate_knowledge_artifact": (None, ("reviewRunId", "snapshotId"), (), "从受控产物校验完整覆盖，签发原流程令牌"),
+    "submit_knowledge_artifact": (None, ("reviewRunId", "snapshotId", "componentId", "coverageDigest", "approvalToken"), (), "提交获批产物中的单组件草稿，通过既有校验，不发布"),
     "register_page": ("register", (*SCOPE, "pagePath", "frontendRoot"), ("serviceCode", "serviceType", "localPath", "pageName", "pageDescription"), "核实前端项目内的页面入口文件后幂等登记，返回持久化身份"),
 
-    "read_component_knowledge": ("context", IDENTITY, ("interfaces",), "读取当前组件基准及完整知识，不发布"),
+    "read_component_knowledge": ("context", IDENTITY, ("interfaces", "reviewRunId"), "读取当前组件基准及完整知识，不发布"),
     "search_knowledge_objects": ("objects/search", SCOPE, ("objectType", "keyword", "offset", "limit"), "搜索同项目对象，结果不替代明确版本全文"),
-    "read_component_interactions": ("interactions/graph", IDENTITY, ("versionId",), "读取当前或指定版本的交互图，不发布"),
-    "read_knowledge_object_version": ("objects/version", (*OBJECT, "versionId"), (), "读取指定对象版本完整正文，不回退最新版本"),
+    "read_component_interactions": ("interactions/graph", IDENTITY, ("versionId", "reviewRunId"), "读取当前或指定版本的交互图，不发布"),
+    "read_knowledge_object_version": ("objects/version", (*OBJECT, "versionId"), ("reviewRunId",), "读取指定对象版本完整正文，不回退最新版本"),
     "list_knowledge_object_versions": ("objects/history", OBJECT, ("offset", "limit"), "列出对象历史版本"),
     "submit_knowledge_draft": ("drafts/create", (*IDENTITY, "requestId", "baseVersionId", "changes", "coveragePlan", "coverageDigest", "expectedPendingDraft", "approvalToken"), (), "仅提交会话候选草稿，必须由用户到组件详情页确认"),
     "submit_interaction_candidates": ("drafts/create", (*IDENTITY, "requestId", "baseVersionId", "changes", "coveragePlan", "coverageDigest", "expectedPendingDraft", "approvalToken"), (), "提交交互与联动候选草稿，必须由用户确认发布；与 submit_knowledge_draft 同一后端端点"),
     "submit_initial_knowledge_draft": ("baseline", (*IDENTITY, "requestId", "sourceRevision", "interfaces", "changes", "coveragePlan", "coverageDigest", "expectedPendingDraft", "approvalToken"), (), "提交首次基线候选草稿，不发布；origin 由服务端决定为 MIGRATION"),
-    "read_knowledge_draft": ("drafts/read", (*SCOPE, "draftId"), (), "读取草稿、审核地址与发布结果"),
+    "read_knowledge_draft": ("drafts/read", (*SCOPE, "draftId"), ("reviewRunId",), "读取草稿、审核地址与发布结果"),
+    "read_knowledge_snapshot": (None, ("reviewRunId", "snapshotId", "section"), ("offset",), "按路径有界读取固定知识快照"),
     "list_knowledge_drafts": ("drafts/list", IDENTITY, ("offset", "limit"), "分页发现待确认草稿"),
     "list_component_versions": ("versions", IDENTITY, ("offset", "limit"), "分页发现组件正式版本"),
     "read_legacy_record": ("legacy/get", ("entity", "keys"), (), "只读核验基础表单行"),
@@ -60,6 +64,10 @@ def property_schema(name):
     """Return the actual input shapes accepted by the fixed HTTP bridge."""
     if name == "frontendRoot":
         return {"type": "string", "minLength": 1, "description": "MCP 进程可访问的前端项目根目录绝对路径"}
+    if name == "section":
+        return {"type": "array", "items": {"type": "string"}}
+    if name == "reviewRunId":
+        return {"type": "string", "minLength": 1, "maxLength": 128}
     if name in ("offset", "limit"):
         return {"type": "integer", "minimum": 0 if name == "offset" else 1, **({"maximum": 100} if name == "limit" else {})}
     if name == "interfaces":
@@ -112,7 +120,7 @@ def approval_fingerprint(plan):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def issue_approval_token(digest, plan):
+def issue_approval_token(digest, plan, review_digest=None):
     """Issue a short-lived token whose consumption is tracked per publish target."""
     now = time.monotonic()
     for key, record in list(_APPROVAL_TOKENS.items()):
@@ -133,6 +141,7 @@ def issue_approval_token(digest, plan):
     _APPROVAL_TOKENS[token] = {
         "digest": digest,
         "fingerprint": approval_fingerprint(plan),
+        "reviewDigest": review_digest,
         "identity": {key: identity.get(key) for key in coverage_check.PAGE_KEYS},
         "components": components,
         "issuedAt": now,
@@ -142,7 +151,7 @@ def issue_approval_token(digest, plan):
 
 
 def verify_approval_token(token, digest=None, plan=None, component=None, page=None, request_id=None,
-                          selected_change_ids=None, publish_target=None):
+                          selected_change_ids=None, publish_target=None, review_digest=None):
     """Validate every available binding; the same token may serve several publish targets."""
     record = _APPROVAL_TOKENS.get(token)
     if not isinstance(record, dict):
@@ -155,6 +164,8 @@ def verify_approval_token(token, digest=None, plan=None, component=None, page=No
         raise ValueError("审批令牌与覆盖摘要不匹配")
     if plan is not None and record["fingerprint"] != approval_fingerprint(plan):
         raise ValueError("审批令牌与整理清单不匹配")
+    if review_digest is not None and record["reviewDigest"] != review_digest:
+        raise ValueError("审批令牌与完整提交产物摘要不匹配")
     if component is not None:
         if component not in record["components"]:
             raise ValueError("审批令牌不包含该提交组件")
@@ -249,6 +260,10 @@ def call_tool(name, arguments):
         raise ValueError("包含工具未声明的参数")
     for key in required:
         value = arguments.get(key)
+        if key == "section":
+            if not isinstance(value, list) or any(not isinstance(part, str) for part in value):
+                raise ValueError("section 必须为对象键或数组下标组成的字符串数组")
+            continue
         if key == "interfaces":
             if not isinstance(value, list):
                 raise ValueError("缺少必填参数 interfaces 或格式不是数组")
@@ -308,6 +323,50 @@ def call_tool(name, arguments):
         digest = coverage_check.validate(arguments, arguments["coveragePlan"])
         return {"coverageDigest": digest, "approvalToken": issue_approval_token(digest, arguments["coveragePlan"])}
     body = dict(arguments)
+    review_run_id = body.pop("reviewRunId", None)
+    if "reviewRunId" in arguments and (
+        not isinstance(review_run_id, str) or not review_run_id.strip() or len(review_run_id) > 128
+    ):
+        raise ValueError("reviewRunId 必须为最长 128 字符的非空任务标识")
+    if name == "read_knowledge_snapshot":
+        offset = arguments.get("offset", 0)
+        if type(offset) is not int or offset < 0:
+            raise ValueError("offset 必须为非负整数")
+        return review_snapshots.read(arguments["snapshotId"], review_run_id, arguments["section"], offset)
+    if name in ("validate_knowledge_artifact", "submit_knowledge_artifact"):
+        snapshot, artifact, review_digest = review_snapshots.submission(arguments["snapshotId"], review_run_id)
+        identity = snapshot["arguments"]
+        plan = artifact["coveragePlan"]
+        if name == "validate_knowledge_artifact":
+            page = {key: identity[key] for key in coverage_check.PAGE_KEYS}
+            digest = coverage_check.validate(page, plan)
+            if digest != artifact.get("coverageDigest"):
+                raise ValueError("提交产物的 coverageDigest 与完整覆盖计划不一致")
+            return {"coverageDigest": digest, "reviewDigest": review_digest,
+                    "approvalToken": issue_approval_token(digest, plan, review_digest)}
+        component = arguments["componentId"]
+        if component != identity["componentId"] or component not in artifact["submissionReady"]:
+            raise ValueError("提交组件与快照不匹配或尚未满足提交条件")
+        components = plan.get("components")
+        row = components.get(component) if isinstance(components, dict) else None
+        draft = row.get("request") if isinstance(row, dict) else None
+        if not isinstance(draft, dict) or any(draft.get(key) != identity[key] for key in IDENTITY):
+            raise ValueError("产物中缺少该组件的提交请求，或页面身份不匹配")
+        baseline = snapshot["data"]
+        if not isinstance(baseline, dict) or "currentVersionId" not in baseline:
+            raise ValueError("提交缺少完整组件基准")
+        if baseline["currentVersionId"] != draft.get("baseVersionId"):
+            raise ValueError("快照正式版本与提交基准不匹配")
+        if "sourceRevision" in draft and (
+            baseline.get("sourceRevision") != draft["sourceRevision"]
+            or identity.get("interfaces") != draft.get("interfaces")
+        ):
+            raise ValueError("快照首次基线或有序接口清单与提交不匹配")
+        verify_approval_token(arguments["approvalToken"], review_digest=review_digest)
+        tool = "submit_initial_knowledge_draft" if "sourceRevision" in draft else "submit_knowledge_draft"
+        data = call_tool(tool, {**draft, "coveragePlan": plan, "coverageDigest": arguments["coverageDigest"],
+                                "approvalToken": arguments["approvalToken"]})
+        return review_snapshots.save(tool, {key: draft[key] for key in IDENTITY}, data, review_run_id)
     if name == "register_page":
         verify_page_file(body.pop("frontendRoot"), body["pagePath"])
     if name == "submit_interaction_candidates":
@@ -343,7 +402,10 @@ def call_tool(name, arguments):
         raise ValueError(f"知识服务拒绝请求，业务码 {code}；请在页面检查基准或草稿状态")
     if name == "publish_approved_draft":
         consume_approval_target(arguments["approvalToken"], (arguments["componentId"], arguments["draftId"]))
-    return envelope.get("data")
+    data = envelope.get("data")
+    if review_run_id is not None:
+        return review_snapshots.save(name, body, data, review_run_id)
+    return data
 
 
 def dispatch(message, initialized):
@@ -364,6 +426,8 @@ def dispatch(message, initialized):
     if method == "tools/call":
         try:
             data = call_tool(params.get("name"), params.get("arguments", {}))
+            if "reviewRunId" in params.get("arguments", {}):
+                return review_snapshots.read_result(data), None
             return {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}], "isError": False}, None
         except ValueError as cause:
             return {"content": [{"type": "text", "text": str(cause)}], "isError": True}, None

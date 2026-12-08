@@ -2,6 +2,7 @@
 通用字段、content 类型、Change、Draft 与错误码见 [common-schema.md](common-schema.md)。
 
 - `read_component_interactions`：入参 `systemCode`、`projectCode`、`pagePath`、`componentId`，可选 `versionId`。返回当前版本或明确历史版本的 `currentVersionId`、`viewedVersion`、`interactions`、`collaboration`、`issues`，不写任何对象。`currentVersionId` 是当前正式版本，`viewedVersion` 是本次读取的版本；提交时用前者判定 `baseVersionId`。versionId 不存在时返回 10100。
+- 可选 MCP 参数 `reviewRunId` 启用[有界快照](bounded-read.md)，后端仍按原有版本规则读取。
 - `submit_interaction_candidates`：入参 `systemCode`、`projectCode`、`pagePath`、`componentId`、`requestId`、`baseVersionId`、`changes`、`coveragePlan`、`coverageDigest`、`expectedPendingDraft`、`approvalToken`（均必填）。令牌来自 `validate_knowledge_coverage`，只防误用，不替代用户审批。只创建 SESSION 草稿，发布仍由用户在详情页确认。
 
 `submit_interaction_candidates` 与 `submit_knowledge_draft` 使用同一后端端点 `/drafts/create`。差异仅在桥接层预校验 objectType 与引用完整性；审批、幂等、回读和发布语义完全相同。

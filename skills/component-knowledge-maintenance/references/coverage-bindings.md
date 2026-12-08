@@ -54,6 +54,6 @@ python3 build_registry_snapshot.py "$frontend_root" "$page_name"
 
 ## 生成盘点范围
 
-将有效的 `registrySnapshot` 传给 `knowledge_coverage_scope`，并原样写入 `coveragePlan.registrySnapshot`。整页用 `root=page`，子树用 `root=<组件 ID>`。coveragePlan 包含页面身份、范围和快照；`coverageDigest` 是该计划的 SHA-256 摘要。仅兼容旧调用：在未传 `registrySnapshot` 时必须显式设置 `KNOWLEDGE_PAGE_BINDINGS`，不再读取用户目录下的默认绑定文件。
+用本地 `extract_review_clues.py --prepare` 从有效的 `registrySnapshot` 生成盘点范围。小范围也可将快照传给 `knowledge_coverage_scope`。整页用 `root=page`，子树用 `root=<组件 ID>`。coveragePlan 包含页面身份、范围和原始快照；`coverageDigest` 是该计划的 SHA-256 摘要。仅兼容旧调用：未传 `registrySnapshot` 给 MCP 工具时必须显式设置 `KNOWLEDGE_PAGE_BINDINGS`。
 
 知识读取和草稿提交依赖实现知识维护契约的服务，由 MCP 运行环境配置 `KNOWLEDGE_API_BASE`。
