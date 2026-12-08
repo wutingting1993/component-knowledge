@@ -17,23 +17,37 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 定位并建立盘点清单
 
-1. 根据会话和实际装配定位前端项目和页面，运行 `build_registry_snapshot.py`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。有歧义时指定实际配置或页面入口文件后重跑。脚本未生成有效身份时，记录缺口并暂停页面查询、登记和草稿提交。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
-2. 用脚本身份精确查询 `PAGE`。已有登记时复用，查不到时按页面登记规则处理旧路由或登记新页面。 [页面登记](references/coverage-bindings.md#页面登记)
-3. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。未登记的内部模块仍可作为取证来源。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
+新任务先在当前任务工作目录直接运行技能的 `init_review_workspace.py`。使用脚本返回的绝对路径 `knowledge_dir`，以其目录名作为 `reviewRunId`。续办同一轮时复用该路径，交回用户时附目录路径。 [产物目录](references/review-checkpoints.md#产物目录)
 
-取证前列出定位、取证、校验、审批、提交回读和汇报的待办，记录受阻项。
+1. 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py` 并保存输出，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
+2. 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page` 并回读，随后继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
+3. 页面已登记后，调用一次 MCP [`register_page_components`](references/contracts/register-page-components.md)，幂等登记该页面注册表里的全部组件，无需单独审批身份登记。保存工具返回的正式 ID 映射，供后续交互和联动候选使用。每个目标页面调用一次；即使只整理指定组件，整理和审批仍限于原盘点范围。 [批量登记组件](references/coverage-bindings.md#批量登记组件)
+4. 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
+
+### 更新待办
+
+取证前建立定位、取证、校验、审批、提交、回读和结果汇总的待办。优先使用会话的待办工具；没有该工具时，在会话中维护同一份清单。
+
+- 开始一项时标为进行中。核对该项结果后立即把它标为已完成，再开始下一项、发送进展或等待用户。审批以明确批准为准。提交以成功响应为准，响应不明时可通过回读确认同一请求已保存。回读以逐项核对一致为准。
+- 等待审批、缺证据或执行失败时，将该项保持为未完成，注明原因和恢复条件。恢复时更新原条目。无实质差异、因而无需提交的步骤标明不适用。待办工具缺少等待、受阻或不适用状态时，在条目中写明实际状态；等待和受阻项保留为未完成。
+- 主 Agent 核验并接收子 Agent 的结果后更新对应条目。一个任务只完成部分盘点键时，标明已核验部分，余项继续待办。
+- 交回用户前，对照实际结果逐项同步待办。把已完成项关掉，并明确标出仍在等待、受阻或不适用的项。
 
 ## 2. 读取存量并沿实现取证
 
 开始取证前必读[存量与取证规则](references/evidence.md)第 1–2 节，按其中的盘点口径和证据要求执行。
 
+生成 `inventory.json` 后，主 Agent 根据盘点键和入口线索建立[取证队列](references/bounded-evidence.md#2-派发与交接)。**深入读取源码前，有两个或更多互不依赖的任务就绪且子 Agent 工具可用时，主 Agent 必须调用工具，按可用席位启动多个子 Agent，再继续详细取证。** 依赖未齐时只补派发所需的线索，任务就绪后立即派发。只有一个轻量任务、任务须顺序执行或子 Agent 无法启动时，按原有预算和检查点顺序取证，并在待办中记录原因。
+
+子 Agent 按任务分配独立上下文和结果文件，只回传简短摘要和路径。主 Agent 核验结果、更新待办、补发就绪任务，并负责覆盖校验、审批、MCP 提交与回读。
+
 总结知识前，用本地盘点脚本发现并读取涉及项目中的 `GLOSSARY.md`，采用其中定义的术语和业务口径。脚本查找 `.scratch` 中的 `spec.md` 和 `knowledge.md`，自动读取与页面同名的主题。其余主题按发现的路径核对相关性后选用。`issues/` 目录记录实施步骤，查找和读取时跳过整个目录。
 
 知识服务尚不可用时，继续使用本地盘点记录生成离线候选和缺口。存量状态写为待核对，保留已证实的源码事实。词汇表提供术语定义，规格提供预期要求，现行行为以实现为证据，冲突逐项记录。
 
-同批读取路径已知且互不依赖的文件。先从组件入口定位并同批读已知的 hook、API 封装和类型。确认实际接口后，同批读已定位的 Controller、Service、Mapper 和 DTO。下一批只跟进本批发现且会影响盘点结论的依赖。各阶段在触发时读取对应章节和工具契约。
-
 沿前端装配、状态、回调和请求追到后端路由、业务计算、查询、DTO、校验与序列化。分别列出直接接口、上游接口及新发现的接口。用已核实的有序方法和服务地址调用 [read_component_knowledge](references/contracts/read-component-knowledge.md)，不传 meta。涉及交互与联动时，用 [read_component_interactions](references/contracts/interaction-graph.md) 读取当前或指定版本交互图，以版本图而非旧表为取证基准。接口列表变化时，用更新后的有序清单重新读取，核对新接口及最新存量；首次基线使用新 sourceRevision。若候选或基准已经获批且发生变化，重新校验和审批。
+
+存量、交互图、明确版本正文和待审草稿统一使用同一 `reviewRunId` 请求[有界快照](references/contracts/bounded-read.md)，逐对象或字段查看。完整基准由本地脚本校验和比对。桥接不支持有界模式时先使用已有分页或明确版本工具，无法安全获取的正文记录为具体缺口。
 
 首次整理先按页面汇总范围内的接口、指标和联动，再按组件记录用途、差异与关联。共享实现核对一次，逐组件复用证据。按[提取器示例](references/review-checkpoints.md)第 1 节收集线索，`--dto` 的接口键从当前盘点范围的 `requiredItems` 原样复制。对照相关实现纠正误报、补齐遗漏。
 
@@ -53,6 +67,8 @@ description: Use when the user explicitly asks to organize or update a component
 
 用 `extract_review_clues.py --check-plan inventory.json --contexts contexts.json` 加上与准备阶段相同的范围及取证参数，生成提交用的 `coveragePlan`。用产物中的 `coveragePlan` 调用 `validate_knowledge_coverage`，并从同一产物原样取出组件的 `request` 作为提交参数。首次基线的请求由脚本填入 `sourceRevision` 和有序 `interfaces`，正式版增量请求由脚本填入 `baseVersionId`。收到缺项报错时，按消息中的具体键修正 `inventory.json` 再重新生成。
 
+完整覆盖计划或请求超出输出预算时，使用[大产物校验与提交](references/contracts/bounded-read.md#大产物校验与提交)的引用方式，沿用同一审批和基准核对步骤。
+
 ## 4. 连续推进至交回节点
 
 准备审批汇总前必读[草稿流程](references/draft-workflow.md)第 3 节。涉及首次登记时，必读第 2 节的临时 ID 映射与交互限制。
@@ -70,4 +86,4 @@ description: Use when the user explicitly asks to organize or update a component
 
 用 `read_knowledge_draft` 回读并逐字段对照实际发送的 Change，核实身份、基准、服务允许的 ID 映射和问题列表。正式 ID 使已取证的交互可以入稿时，继续只读准备后续候选，更新基准和覆盖校验后进入审批。最终汇报逐项结论、已提交变更、草稿状态与审核链接，以及遗留事项。发布必须由用户明确批准：可在详情页确认，也可在用户明确要求发布后用 [publish_approved_draft](references/contracts/knowledge-ingestion.md) 执行，工具要求 `confirmPublish=true` 与校验令牌。入库链路、18 张表写入路径与基础表核验工具见 [knowledge-ingestion](references/contracts/knowledge-ingestion.md)。交互回写后仍以交互图版本对象为验证基准；legacy 只读工具用于核验，写工具只用于基础数据准备且需管理开关，禁止任意 HTTP 绕过。
 
-首次草稿保存时即建立组件登记。回读取得数据库 ID 后，重新读取上下文和待审草稿，按 `waitFor` 核实依赖。若仍无正式版本，合并已保存候选与新交互候选后继续走首次基线工具。交互与引用它的联动使用同批候选。
+首次整理使用页面批量登记取得的组件数据库 ID。无正式版本时走首次基线工具；交互与引用它的联动使用同批候选。批量登记暂不可用且依赖正式 ID 的盘点项，按 `waitFor` 保留证据和恢复条件。

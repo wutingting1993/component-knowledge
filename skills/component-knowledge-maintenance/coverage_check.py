@@ -373,6 +373,72 @@ def validate_interaction_changes(changes, component_id=None):
     return True
 
 
+def validate_component(component, row, clues, page, registry_components, *, offline):
+    key = component["componentId"]
+    if isinstance(row, dict) and "validationError" in row:
+        reason = row["validationError"]
+        require(isinstance(reason, str) and reason.strip()
+                and set(row) == {"validationError", "items", "request"} and row["request"] is None
+                and row["items"] == {name: {"status": "blocked", "evidence": reason, "changeIds": []}
+                                     for name in component["requiredItems"]},
+                f"{key} 隔离记录无效")
+        return []
+    require(isinstance(row, dict) and isinstance(row.get("items"), dict), f"{key} 缺少盘点项")
+    items = row["items"]
+    missing_items = [name for name in component["requiredItems"] if name not in items]
+    require(not missing_items, f"{key} 缺少盘点项：{', '.join(missing_items)}")
+    if clues is not None:
+        check_structured_review(component, row, clues)
+    request = row.get("request")
+    require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
+    if request is not None and "sourceRevision" in request:
+        require("baseVersionId" not in request, f"{key} 首次基线请求含 baseVersionId，请用 --check-plan 和 --contexts 重新生成")
+    if offline:
+        require(request is None, f"{key} 离线计划不能包含提交请求")
+        changes = row.get("proposedChanges")
+    else:
+        changes = request.get("changes") if request is not None else []
+    require(isinstance(changes, list) and all(isinstance(c, dict) for c in changes), f"{key} 候选请求无效")
+    validate_interaction_changes(changes, key)
+    for change in changes:
+        operation, kind, object_id = (change.get(field) for field in ("operation", "objectType", "objectId"))
+        if operation in ("LINK", "UPGRADE_REFERENCE"):
+            version = change.get("targetVersionId")
+            require(isinstance(version, str) and version.strip() and not version.startswith("new:"),
+                    f"{key}/{change.get('changeId')} 引用须使用正式对象版本")
+        if change.get("operation") == "CREATE" and change.get("objectType") == "INTERFACE":
+            content = change.get("content")
+            require(isinstance(content, dict), f"{key} 新增接口缺少正文")
+            method, address = content.get("method"), content.get("address")
+            require(all(isinstance(value, str) and value.strip() for value in (method, address)),
+                    f"{key} 新增接口缺少方法或地址")
+    covered = []
+    for name, item in items.items():
+        require(isinstance(item, dict), f"{key}/{name} 缺少处置记录")
+        status = item.get("status")
+        require(status in ("candidate", "unchanged", "inapplicable", "blocked"), f"{key}/{name} 状态无效")
+        if "waitFor" in item:
+            check_wait_for(item, registry_components, f"{key}/{name}")
+        evidence = item.get("evidence")
+        require(isinstance(evidence, str) and evidence.strip(), f"{key}/{name} 缺少证据或阻塞依据")
+        ids = item.get("changeIds", [])
+        require(isinstance(ids, list) and all(isinstance(i, str) and i for i in ids)
+                and bool(ids) == (status == "candidate"), f"{key}/{name} 候选归属无效")
+        if name in TYPES:
+            require(all(any(c.get("changeId") == i and c.get("objectType") == name for c in changes)
+                        for i in ids), f"{key}/{name} 候选类型不匹配")
+        covered.extend(ids)
+    ids = [change.get("changeId") for change in changes]
+    require(all(isinstance(i, str) and i for i in ids) and len(ids) == len(set(ids))
+            and set(ids) == set(covered), f"{key} 候选与盘点记录不一致")
+    if request is not None:
+        require(bool(changes) and request.get("componentId") == key
+                and all(request.get(k) == v for k, v in page.items())
+                and isinstance(request.get("requestId"), str) and request["requestId"].strip()
+                and "expectedPendingDraft" in request, f"{key} 提交身份、requestId 或草稿基准缺失")
+    return changes
+
+
 def validate(identity, plan, *, offline=False):
     require(isinstance(plan, dict) and isinstance(plan.get("root"), str), "缺少完整整理清单")
     expected = scope(identity, plan["root"], plan.get("registrySnapshot"))
@@ -382,30 +448,15 @@ def validate(identity, plan, *, offline=False):
             "整理清单有遗漏或包含范围外组件")
     discovery = plan.get("discovery")
     if discovery is not None:
-        require(isinstance(discovery, dict) and set(discovery) == set(rows), "线索清单与组件范围不一致")
+        require(isinstance(discovery, dict) and set(discovery) == set(rows)
+                and all(isinstance(clues, dict) for clues in discovery.values()), "线索清单与组件范围不一致")
     shared_interfaces = {}
     shared_mutations = {}
     registry_components = (plan.get("registrySnapshot") or {}).get("components", {})
     for component in expected:
         key = component["componentId"]
-        row = rows[key]
-        require(isinstance(row, dict) and isinstance(row.get("items"), dict), f"{key} 缺少盘点项")
-        items = row["items"]
-        missing_items = [name for name in component["requiredItems"] if name not in items]
-        require(not missing_items, f"{key} 缺少盘点项：{', '.join(missing_items)}")
-        if discovery is not None:
-            check_structured_review(component, row, discovery[key])
-        request = row.get("request")
-        require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
-        if request is not None and "sourceRevision" in request:
-            require("baseVersionId" not in request, f"{key} 首次基线请求含 baseVersionId，请用 --check-plan 和 --contexts 重新生成")
-        if offline:
-            require(request is None, f"{key} 离线计划不能包含提交请求")
-            changes = row.get("proposedChanges")
-        else:
-            changes = request.get("changes") if request is not None else []
-        require(isinstance(changes, list) and all(isinstance(c, dict) for c in changes), f"{key} 候选请求无效")
-        validate_interaction_changes(changes, key)
+        changes = validate_component(component, rows[key], discovery[key] if discovery is not None else None,
+                                     page, registry_components, offline=offline)
         for change in changes:
             operation, kind, object_id = (change.get(field) for field in ("operation", "objectType", "objectId"))
             if operation in ("UPDATE", "EXPIRE") and kind != "COMPONENT" and isinstance(object_id, str) and object_id:
@@ -413,43 +464,11 @@ def validate(identity, plan, *, offline=False):
                 require(object_key not in shared_mutations or shared_mutations[object_key] == key,
                         f"{key} 重复修改共享对象 {object_key}，已由 {shared_mutations.get(object_key)} 提出")
                 shared_mutations[object_key] = key
-            if operation in ("LINK", "UPGRADE_REFERENCE"):
-                version = change.get("targetVersionId")
-                require(isinstance(version, str) and version.strip() and not version.startswith("new:"),
-                        f"{key}/{change.get('changeId')} 引用须使用正式对象版本")
-            if change.get("operation") == "CREATE" and change.get("objectType") == "INTERFACE":
-                content = change.get("content")
-                require(isinstance(content, dict), f"{key} 新增接口缺少正文")
-                method, address = content.get("method"), content.get("address")
-                require(all(isinstance(value, str) and value.strip() for value in (method, address)),
-                        f"{key} 新增接口缺少方法或地址")
-                identity_key = (method.strip().upper(), address.strip())
+            if operation == "CREATE" and kind == "INTERFACE":
+                content = change["content"]
+                identity_key = (content["method"].strip().upper(), content["address"].strip())
                 require(identity_key not in shared_interfaces,
                         f"{key} 重复新增接口 {identity_key}，已由 {shared_interfaces.get(identity_key)} 提出")
                 shared_interfaces[identity_key] = key
-        covered = []
-        for name, item in items.items():
-            require(isinstance(item, dict), f"{key}/{name} 缺少处置记录")
-            status = item.get("status")
-            require(status in ("candidate", "unchanged", "inapplicable", "blocked"), f"{key}/{name} 状态无效")
-            if "waitFor" in item:
-                check_wait_for(item, registry_components, f"{key}/{name}")
-            evidence = item.get("evidence")
-            require(isinstance(evidence, str) and evidence.strip(), f"{key}/{name} 缺少证据或阻塞依据")
-            ids = item.get("changeIds", [])
-            require(isinstance(ids, list) and all(isinstance(i, str) and i for i in ids)
-                    and bool(ids) == (status == "candidate"), f"{key}/{name} 候选归属无效")
-            if name in TYPES:
-                require(all(any(c.get("changeId") == i and c.get("objectType") == name for c in changes)
-                            for i in ids), f"{key}/{name} 候选类型不匹配")
-            covered.extend(ids)
-        ids = [change.get("changeId") for change in changes]
-        require(all(isinstance(i, str) and i for i in ids) and len(ids) == len(set(ids))
-                and set(ids) == set(covered), f"{key} 候选与盘点记录不一致")
-        if request is not None:
-            require(bool(changes) and request.get("componentId") == key
-                    and all(request.get(k) == v for k, v in page.items())
-                    and isinstance(request.get("requestId"), str) and request["requestId"].strip()
-                    and "expectedPendingDraft" in request, f"{key} 提交身份、requestId 或草稿基准缺失")
     payload = json.dumps([page, expected, plan], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()

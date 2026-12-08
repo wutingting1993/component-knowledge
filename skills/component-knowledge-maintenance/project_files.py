@@ -5,7 +5,7 @@ from pathlib import Path
 from coverage_check import require
 
 
-IGNORED = {".git", ".idea", ".vscode", "node_modules", "dist", "target", "logs", "cache", "tmp", "__pycache__"}
+IGNORED = {".git", ".idea", ".vscode", ".knowledge", "node_modules", "dist", "target", "logs", "cache", "tmp", "__pycache__"}
 
 
 def verify_page_file(frontend_root, page_path):

@@ -190,6 +190,12 @@ public class KnowledgeMaintenanceApplicationServiceImpl implements KnowledgeMain
         return access.registerPage(request);
     }
 
+    /** 同一事务内批量登记并回读持久化身份。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public JsonNode registerComponents(MaintenanceRequest request) {
+        return access.registerComponents(request);
+    }
+
     private Map<String, JsonNode> index(JsonNode values) {
         Map<String, JsonNode> result = Maps.newLinkedHashMap();
         for (JsonNode value : values) {

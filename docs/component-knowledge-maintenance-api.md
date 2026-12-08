@@ -147,6 +147,36 @@ ComponentVersionInfo 字段：id:string、componentId:string、versionNo:integer
 
 `POST /restore` 增加可选布尔参数 `confirmRestore`，缺省或 false 返回仅供预览的 RESTORE Draft 和 `pendingCount:integer`，预览 ID 不可用于草稿读取或发布。true 在校验预览基准与无待确认草稿后直接创建并发布，响应同 `/drafts/publish`。例如 `{"systemCode":"S","projectCode":"P","pagePath":"/report","componentId":"MetricsStrip","requestId":"restore-1","targetVersionId":"V3","expectedCurrentVersionId":"V5","confirmRestore":true}`。存在待确认草稿返回 10111，当前版本已变化返回 10103，需重新预览。
 
+### 批量登记页面组件
+
+`POST /api/v1/knowledge/maintenance/components/register` 按已登记页面批量补齐组件身份。MCP 从该页面的 `components.registry.json` 提取全部组件 ID 后调用。服务按页面与组件标识幂等登记，在同一事务中返回实际持久化的 ID。此接口只登记组件身份，知识草稿和版本由相应接口维护。
+
+| 请求字段 | 类型 | 必填 | 可空 | 校验 |
+| --- | --- | --- | --- | --- |
+| `systemCode` | string | 是 | 否 | 非空，最多 64 字符 |
+| `projectCode` | string | 是 | 否 | 非空，最多 64 字符 |
+| `pagePath` | string | 是 | 否 | 非空，最多 255 字符，精确匹配已登记页面 |
+| `componentIds` | string[] | 是 | 否 | 非空数组，元素非空、唯一，每项最多 128 字符 |
+
+```json
+{"systemCode":"LQ13.03","projectCode":"report","pagePath":"src/pages/Report/index.tsx","componentIds":["FiltersBar","MetricsStrip"]}
+```
+
+| 成功响应字段 | 类型 | 可空 | 含义 |
+| --- | --- | --- | --- |
+| `code` | integer | 否 | 成功为 200 |
+| `success` | boolean | 否 | 成功为 true |
+| `message` | string | 否 | 响应消息 |
+| `data` | object | 否 | 批量登记结果 |
+| `data.componentDatabaseIds` | object | 否 | 按请求的页面内组件标识索引 |
+| `data.componentDatabaseIds.{componentId}` | string | 否 | 对应组件的数据库主键 |
+
+```json
+{"code":200,"success":true,"message":"成功","data":{"componentDatabaseIds":{"FiltersBar":"component-db-1","MetricsStrip":"component-db-2"}}}
+```
+
+无效身份或组件列表返回 10000，页面未登记或未能取得完整的登记结果返回 10100，维护功能关闭返回 10110。失败时 `data` 为 null，登记事务回滚。响应超时后可以重试同一集合。
+
 ### 首次草稿登记组件
 
 对于已登记的页面，`POST /context` 可读取尚未登记的组件。响应的 `currentVersionId`、`currentVersion`、`viewedVersion` 为 null，`pendingDraftIds` 为空数组，`registrationObjectId` 为字符串 `new:component`，`sourceRevision` 为读取时的基准摘要。此时 `legacyContext` 仍可包含页面和接口共享知识。查询不会写入登记。页面不存在或请求了不存在的历史版本时返回 10100。

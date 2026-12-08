@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from check_submission_baseline import draft_snapshot
-from coverage_check import TYPES, formal_id, require, validate
+from coverage_check import PAGE_KEYS, TYPES, formal_id, require, scope, validate, validate_component
 from project_files import project_files, unique_file
 from review_findings import expand_findings, resolve_component_change
 
@@ -261,57 +261,99 @@ def deferred_items(components, contexts):
     return deferred
 
 
+def blocked_row(entry, reason):
+    return {"request": None, "validationError": reason,
+            "items": {name: {"status": "blocked", "evidence": reason, "changeIds": []}
+                      for name in entry["requiredItems"]}}
+
+
+def validate_evidence(component, row):
+    scans = row.get("scan")
+    require(isinstance(scans, dict) and set(scans) == set(SECTIONS), f"{component} 缺少取证范围检查")
+    gaps = {key: item["evidence"] for key, item in row["items"].items() if item["status"] == "blocked"}
+    for change in row["proposedChanges"]:
+        label = f"{component}/{change['changeId']}"
+        kind, operation, object_id = (change.get(key) for key in ("objectType", "operation", "objectId"))
+        require(kind in TYPES and operation in ("CREATE", "UPDATE", "LINK", "UNLINK", "UPGRADE_REFERENCE", "EXPIRE")
+                and isinstance(object_id, str) and object_id.strip(), f"{label} 缺少有效对象身份或候选操作")
+        evidence = change.get("evidence")
+        require(isinstance(evidence, list) and evidence and all(
+            isinstance(entry, dict) and entry.get("kind") in ("FACT", "REQUIREMENT", "INFERENCE")
+            and all(isinstance(entry.get(key), str) and entry[key].strip() for key in ("source", "excerpt"))
+            for entry in evidence), f"{label} 缺少有效候选证据")
+        require(change.get("confirmationStatus") != "CONFIRMED" or all(
+            entry["kind"] != "INFERENCE" for entry in evidence), f"{label} 推断须保留待确认状态")
+    for section, check in scans.items():
+        require(isinstance(check, dict) and check.get("status") in ("checked", "blocked")
+                and isinstance(check.get("evidence"), str) and check["evidence"].strip(),
+                f"{component}/{section} 缺少巡查结果或依据")
+        if check["status"] == "blocked":
+            item = check.get("item")
+            require(isinstance(item, str) and item in gaps, f"{component}/{section} 巡查受阻须指定对应的受阻盘点项")
+    return gaps
+
+
 def build_artifact(inventory, identity, documents, sources, contexts):
     require(inventory.get("sourceDigests") == sources
             and inventory.get("sourceDocuments") == [str(path) for path in documents],
             "取证来源已变化，请重新准备材料并复核受影响的条目")
     plan = {key: inventory[key] for key in ("root", "registrySnapshot", "discovery", "components")}
-    rows, automatic = expand_findings(plan["components"], plan["registrySnapshot"]["components"])
+    registry = plan["registrySnapshot"]["components"]
+    page = {key: identity[key] for key in PAGE_KEYS}
+    expected = {entry["componentId"]: entry for entry in scope(identity, plan["root"], plan["registrySnapshot"])}
+    original = plan["components"]
+    require(isinstance(original, dict) and original.keys() == expected.keys(), "整理清单有遗漏或包含范围外组件")
+    require(isinstance(plan["discovery"], dict) and plan["discovery"].keys() == expected.keys()
+            and all(isinstance(clues, dict) for clues in plan["discovery"].values()), "线索清单与组件范围不一致")
+    rows, automatic = {}, set()
     plan["components"] = rows
-    coverage_digest = validate(identity, plan, offline=True)
     blocked = {}
     submission_blocked = {}
     approved_pending = {}
     created_objects = {}
-    for component, row in plan["components"].items():
-        scans = row.get("scan")
-        require(isinstance(scans, dict) and set(scans) == set(SECTIONS), f"{component} 缺少取证范围检查")
-        gaps = {key: item["evidence"] for key, item in row["items"].items() if item["status"] == "blocked"}
+    for component, original_row in original.items():
+        entry = expected[component]
+        try:
+            require(not isinstance(original_row, dict) or "validationError" not in original_row,
+                    f"{component} 原始盘点不能包含生成的隔离记录")
+            expanded, auto = expand_findings({component: original_row}, registry)
+            row = expanded[component]
+            validate_component(entry, row, plan["discovery"][component], page, registry, offline=True)
+            gaps = validate_evidence(component, row)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            reason = f"{component} 盘点校验失败：{exc}"
+            submission_blocked[component] = reason
+            row = blocked_row(entry, reason)
+            blocked[component] = {key: reason for key in row["items"]}
+            rows[component] = row
+            continue
+        rows[component] = row
+        automatic.update(auto)
         for change in row["proposedChanges"]:
             label = f"{component}/{change['changeId']}"
             kind, operation, object_id = (change.get(key) for key in ("objectType", "operation", "objectId"))
-            require(kind in TYPES and operation in ("CREATE", "UPDATE", "LINK", "UNLINK", "UPGRADE_REFERENCE", "EXPIRE")
-                    and isinstance(object_id, str) and object_id.strip(), f"{label} 缺少有效对象身份或候选操作")
             if operation == "CREATE" and kind not in ("COMPONENT", "INTERACTION", "COMPONENT_RELATION"):
                 object_key = (kind, object_id)
                 require(object_key not in created_objects, f"{label} 共享对象已由 {created_objects.get(object_key)} 提议创建")
                 created_objects[object_key] = component
-            evidence = change.get("evidence")
-            require(isinstance(evidence, list) and evidence and all(
-                isinstance(entry, dict) and entry.get("kind") in ("FACT", "REQUIREMENT", "INFERENCE")
-                and all(isinstance(entry.get(key), str) and entry[key].strip() for key in ("source", "excerpt"))
-                for entry in evidence), f"{label} 缺少有效候选证据")
-            require(change.get("confirmationStatus") != "CONFIRMED" or all(
-                entry["kind"] != "INFERENCE" for entry in evidence), f"{label} 推断须保留待确认状态")
-        for section, check in scans.items():
-            require(isinstance(check, dict) and check.get("status") in ("checked", "blocked")
-                    and isinstance(check.get("evidence"), str) and check["evidence"].strip(),
-                    f"{component}/{section} 缺少巡查结果或依据")
-            if check["status"] == "blocked":
-                item = check.get("item")
-                require(isinstance(item, str) and item in gaps, f"{component}/{section} 巡查受阻须指定对应的受阻盘点项")
         if gaps:
             blocked[component] = gaps
+    coverage_digest = validate(identity, plan, offline=True)
     if contexts is not None:
         require(isinstance(contexts, dict), "服务基准必须按组件 ID 索引")
         plan["components"] = {}
         for component, row in rows.items():
+            if "validationError" in row:
+                plan["components"][component] = row
+                continue
             changes = row["proposedChanges"]
             items = row["items"]
             request = None
             if changes:
                 baseline = contexts.get(component)
                 try:
+                    if isinstance(baseline, dict) and "snapshotError" in baseline:
+                        raise ValueError(f"{component} 服务快照无法校验：{baseline['snapshotError']}")
                     if component in automatic:
                         changes = resolve_component_change(changes, component, baseline)
                         if all(change["changeId"] != "finding:COMPONENT" for change in changes):
@@ -321,7 +363,9 @@ def build_artifact(inventory, identity, documents, sources, contexts):
                                 continue
                     proposed = request_from_context(identity, component, changes, baseline)
                     items, pending = preserve_pending_changes(proposed, items, baseline)
-                except ValueError as exc:
+                    validate_component(expected[component], {"items": items, "review": row["review"], "request": proposed},
+                                       plan["discovery"][component], page, registry, offline=False)
+                except (ValueError, KeyError, TypeError, AttributeError) as exc:
                     reason = str(exc)
                     submission_blocked[component] = reason
                     plan["components"][component] = finish_without_request(row, reason, "blocked")

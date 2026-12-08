@@ -1,11 +1,12 @@
 # 知识入库与全流程核验工具
 
-本契约说明知识如何从候选进入正式库，以及补齐的 MCP 工具。字段通用定义见 [common-schema.md](common-schema.md)。
+本页按工具索引请求、响应与错误处理。每份工具契约按字段逐行定义类型、必填、可空和来源，嵌套结构引用 [通用契约定义](common-schema.md)。带 HTTP 端点的工具统一通过 POST 转发，路径前缀为 `/api/v1/knowledge/maintenance`。本地工具由 MCP 桥接层处理。
 
 ## 入库链路
 
 | 阶段 | 写入表 | 触发 |
 |---|---|---|
+| 批量登记页面组件 | `knowledge_component` | `register_page_components` |
 | 候选提交 | `knowledge_change_draft`；首次登记另写 `knowledge_component` | `submit_initial_knowledge_draft` / `submit_knowledge_draft` / `submit_interaction_candidates` |
 | 发布 | `knowledge_object_version`、`knowledge_component_version`、`knowledge_component_reference`、`knowledge_change_draft`（置 PUBLISHED） | `publish_approved_draft` 或详情页发布 |
 | 交互回写 | `knowledge_component_interaction`、`knowledge_component_relation` | 发布事务内，由 `InteractionSyncSupport` 同事务执行 |
@@ -15,28 +16,32 @@
 
 ## 工具清单
 
-| 工具 | 必填 | 可选 | 后端端点 | 用途 |
-|---|---|---|---|---|
-| `knowledge_coverage_scope` | systemCode, projectCode, pagePath, root | registrySnapshot | 本地 | 生成整理清单 |
-| `validate_knowledge_coverage` | systemCode, projectCode, pagePath, coveragePlan | — | 本地 | 返回 coverageDigest 与 approvalToken |
-| `register_page` | systemCode, projectCode, pagePath, frontendRoot | serviceCode, serviceType, localPath, pageName, pageDescription | `/register` | 桥接脚本校验页面入口文件后，经明确授权幂等登记页面、项目和服务 |
-| `read_component_knowledge` | systemCode, projectCode, pagePath, componentId | interfaces | `/context` | 读当前组件基准 |
-| `search_knowledge_objects` | systemCode, projectCode | objectType, keyword, offset, limit | `/objects/search` | 搜索对象 |
-| `read_component_interactions` | systemCode, projectCode, pagePath, componentId | versionId | `/interactions/graph` | 读交互图 |
-| `read_knowledge_object_version` | systemCode, projectCode, objectType, objectId, versionId | — | `/objects/version` | 读明确版本正文 |
-| `list_knowledge_object_versions` | systemCode, projectCode, objectType, objectId | offset, limit | `/objects/history` | 列对象历史 |
-| `submit_knowledge_draft` | systemCode, projectCode, pagePath, componentId, requestId, baseVersionId, changes, coveragePlan, coverageDigest, expectedPendingDraft, approvalToken | — | `/drafts/create` | 提交会话候选 |
-| `submit_interaction_candidates` | systemCode, projectCode, pagePath, componentId, requestId, baseVersionId, changes, coveragePlan, coverageDigest, expectedPendingDraft, approvalToken | — | `/drafts/create` | 提交交互候选 |
-| `submit_initial_knowledge_draft` | systemCode, projectCode, pagePath, componentId, requestId, sourceRevision, interfaces, changes, coveragePlan, coverageDigest, expectedPendingDraft, approvalToken | — | `/baseline` | 提交首次基线 |
-| `read_knowledge_draft` | systemCode, projectCode, draftId | — | `/drafts/read` | 读草稿与审核地址 |
-| `list_knowledge_drafts` | systemCode, projectCode, pagePath, componentId | offset, limit | `/drafts/list` | 发现待确认草稿 |
-| `list_component_versions` | systemCode, projectCode, pagePath, componentId | offset, limit | `/versions` | 核验正式版本 |
-| `read_legacy_record` | entity, keys | — | `/legacy/get` | 只读核验基础表单行 |
-| `list_legacy_records` | entity | filters, offset, limit | `/legacy/list` | 只读核验基础表多行 |
-| `upsert_legacy_record` | entity, row, confirmWrite=true | — | `/legacy/upsert` | 写入基础表（管理开关） |
-| `delete_legacy_record` | entity, keys, confirmWrite=true | — | `/legacy/delete` | 删除基础表行（管理开关） |
-| `publish_approved_draft` | systemCode, projectCode, pagePath, componentId, requestId, draftId, revision, selectedChangeIds, confirmPublish=true, approvalToken | — | `/drafts/publish` | 发布已审批草稿；令牌绑定组件、requestId 与所选候选，按 (componentId, draftId) 一次性消费 |
-| `discard_knowledge_draft` | systemCode, projectCode, draftId, revision, confirmDiscard=true | — | `/drafts/discard` | 丢弃待审草稿，带修订保护 |
+| 工具 | 后端端点 | 契约文档 |
+| --- | --- | --- |
+| `knowledge_coverage_scope` | 本地 | [请求与响应](workflow-tools.md#knowledge_coverage_scope) |
+| `validate_knowledge_coverage` | 本地 | [请求与响应](workflow-tools.md#validate_knowledge_coverage) |
+| `register_page` | `/register` | [请求与响应](register-page.md) |
+| `register_page_components` | `/components/register` | [请求与响应](register-page-components.md) |
+| `read_component_knowledge` | `/context` | [请求与响应](read-component-knowledge.md) |
+| `search_knowledge_objects` | `/objects/search` | [请求与响应](search-knowledge-objects.md) |
+| `read_component_interactions` | `/interactions/graph` | [请求与响应](interaction-graph.md#read_component_interactions) |
+| `read_knowledge_object_version` | `/objects/version` | [请求与响应](read-knowledge-object-version.md) |
+| `list_knowledge_object_versions` | `/objects/history` | [请求与响应](list-knowledge-object-versions.md) |
+| `submit_knowledge_draft` | `/drafts/create` | [请求与响应](submit-knowledge-draft.md) |
+| `submit_interaction_candidates` | `/drafts/create` | [请求与响应](interaction-graph.md#submit_interaction_candidates) |
+| `submit_initial_knowledge_draft` | `/baseline` | [请求与响应](submit-initial-knowledge-draft.md) |
+| `read_knowledge_draft` | `/drafts/read` | [请求与响应](read-knowledge-draft.md) |
+| `read_knowledge_snapshot` | 本地 | [请求与响应](bounded-read.md#read_knowledge_snapshot) |
+| `validate_knowledge_artifact` | 本地 | [请求与响应](bounded-read.md#validate_knowledge_artifact) |
+| `submit_knowledge_artifact` | 本地 | [请求与响应](bounded-read.md#submit_knowledge_artifact) |
+| `list_knowledge_drafts` | `/drafts/list` | [请求与响应](workflow-tools.md#list_knowledge_drafts) |
+| `list_component_versions` | `/versions` | [请求与响应](workflow-tools.md#list_component_versions) |
+| `read_legacy_record` | `/legacy/get` | [请求与响应](legacy-tools.md#read_legacy_record) |
+| `list_legacy_records` | `/legacy/list` | [请求与响应](legacy-tools.md#list_legacy_records) |
+| `upsert_legacy_record` | `/legacy/upsert` | [请求与响应](legacy-tools.md#upsert_legacy_record) |
+| `delete_legacy_record` | `/legacy/delete` | [请求与响应](legacy-tools.md#delete_legacy_record) |
+| `publish_approved_draft` | `/drafts/publish` | [请求与响应](workflow-tools.md#publish_approved_draft) |
+| `discard_knowledge_draft` | `/drafts/discard` | [请求与响应](workflow-tools.md#discard_knowledge_draft) |
 
 `entity` 只接受 `LegacyEntity` 的 14 个枚举名；`keys` / `filters` / `row` 的字段名必须在对应表白名单内，否则桥接层或后端返回 10000。`COMPONENT_INTERACTION` 与 `COMPONENT_RELATION` 由发布事务维护，禁止通过 legacy 写工具修改；只读核验仍允许。
 

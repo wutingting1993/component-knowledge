@@ -111,4 +111,10 @@ public class KnowledgeMaintenanceController {
     public Result<JsonNode> registerPage(@Valid @RequestBody MaintenanceRequest request) {
         return Result.success(service.registerPage(request));
     }
+
+    /** 批量登记已纳管页面的组件身份。 */
+    @PostMapping("/components/register")
+    public Result<JsonNode> registerComponents(@Valid @RequestBody MaintenanceRequest request) {
+        return Result.success(service.registerComponents(request));
+    }
 }

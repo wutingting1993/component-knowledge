@@ -8,6 +8,8 @@
 
 ## 2. 未登记组件的首次提交
 
+技能先用 [register_page_components](contracts/register-page-components.md) 取得页面全部组件的正式 ID，再按相同身份读取本轮目标的基准。即使组件刚登记，只要没有正式版本，仍使用首次基线工具。组件正文以已登记 ID 提出 `UPDATE`，同批交互和联动可直接填写登记结果中的正式 ID。以下临时键流程用于仍以首次草稿建立组件登记的既有调用。
+
 仅当 MCP 成功返回 `registrationObjectId: "new:component"`、无正式版本、`pendingDraftIds=[]` 且有 `sourceRevision` 时，使用未登记组件分支。页面或接口共享知识仍按已返回的身份和版本盘点。已有组件登记时继续使用数据库 ID。读取失败或缺少登记标识时，不自行构造临时组件身份。
 
 用首次提交工具传原始 `sourceRevision` 和同一有序接口列表。组件正文候选使用 `COMPONENT CREATE`，`objectId` 为 `new:component`，两项版本字段均为 null，`content.componentId` 仍为页面内组件 ID。指向新组件的 `APPLICABILITY.content.targetId`（仅当 targetType 为 COMPONENT）和 `COMPONENT_RELATION.content.targetComponentId` 可用同一临时键。本组件的 INTERACTION.content.componentId 必须使用正式数据库 ID。首次登记前仍要查完交互证据，标为已取证、待正式 ID。登记及回读后，用正式 ID 重读基准和现有草稿，合并交互及其依赖候选，重新校验并取得审批。其他对象按自身契约填写。首次草稿保存时建立组件登记，草稿随后被丢弃时登记保留。遇基准冲突时重新读取，再按最新登记和草稿合并规则处理。
@@ -25,7 +27,7 @@
 将新读取的成功 MCP 上下文保存为 JSON。每次提交前使用本轮获批时保存的计划和摘要运行：
 
 ```shell
-python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获批coverageDigest --component MetricsStrip --context fresh-context.json
+python3 check_submission_baseline.py --plan "$knowledge_dir/coverage-plan.json" --digest 已获批coverageDigest --component MetricsStrip --context "$knowledge_dir/fresh-context.json"
 ```
 
 `coverage-plan.json` 保存本地产物的 `coveragePlan` 对象。`--digest` 使用该产物的 `coverageDigest`。首次基线重读须沿用获批计划中的有序接口。若有唯一待审草稿，加传 `--approved-pending` 与 `--pending`，分别保存获批产物 `approvedPending` 中对应组件的快照和提交前新回读的草稿。脚本核对覆盖摘要、正式或首次基准及待审草稿快照。MCP 读取、接口清单核对和审批仍由执行者完成。
@@ -46,7 +48,11 @@ python3 check_submission_baseline.py --plan coverage-plan.json --digest 已获�
 
 宣布整理完成前必须校验完整证据链。按对象和接口逐项串起：盘点范围和定位依据 → MCP 存量身份及固定版本（无登记时记录查询结果）→ 已核对的会话、meta、前后端代码或契约及具体位置 → 实质差异或无变化的判断 → 候选操作或无需提交的依据 → 提交后的草稿回读结果（无变更时记录零候选核对结果）。证据需能支持对应结论，标明 FACT、INFERENCE 或 REQUIREMENT。接口证据须覆盖实际调用到后端处理及逐层字段；规则证据须追到实际计算或状态来源。提交后以实际发送的 Change 清单为预期，通过 MCP 按草稿 ID 重新读取知识库中保存的草稿。核对组件身份和基准版本，按 changeId 逐项检查数量、操作、对象 ID、基准及目标版本、完整 content（含嵌套字段）、证据、分组和确认状态，并检查服务返回的问题。仅接受契约明确规定的服务端标识映射或规范化，记录差异及其依据。提交接口返回成功只表明服务已受理，回读一致才可报告草稿保存校验通过。
 
-将实际发送的 MCP 请求参数和 `read_knowledge_draft` 返回的 `content[0].text` 解码后分别保存为 JSON，使用提交响应确认的草稿 ID 运行：
+将实际发送的 MCP 请求参数和 `read_knowledge_draft` 返回的 `content[0].text` 解码后分别保存为 JSON。
+
+通过[大产物入口](contracts/bounded-read.md#大产物校验与提交)提交时，从获批产物中提取该组件的 `request` 作为实际发送内容，从提交结果快照及按草稿 ID 读取的快照中取 `data`。用本地程序直接将这两个 JSON 正文保存到[本轮产物目录](review-checkpoints.md#产物目录)。提交前重新读取基准并与获批基准比对时，也将快照 `data` 交给现有检查脚本。跨上下文续办时，复用该目录中的获批产物和人工修订比较快照，重连后以新快照核对变化。
+
+使用提交响应确认的草稿 ID 执行回读检查。
 
 ```shell
 python3 check_draft_readback.py --request sent-request.json --readback readback.json --draft-id D1

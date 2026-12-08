@@ -1,13 +1,19 @@
 # 结构化检查点
 
+## 产物目录
+
+下文的 `knowledge_dir` 使用 `init_review_workspace.py` 返回的目录绝对路径。
+
+根目录保存定位输出 `registry.json`、取证队列、`snapshot.json`、`inventory.json`、`contexts.json`、`submission.json` 和本轮校验结果。子代理交接文件写入 `tasks/`。本轮使用的 MCP 快照按原 JSON 文件复制到 `mcp/`，保留工具返回的文件名。后续校验用这份本地副本，MCP 有界续读仍使用工具返回的 `snapshotId`。提交大产物时，由本轮的 `submission.json` 原样复制到 MCP 返回的 `submissionPath`。
+
 ## 1. 生成和校验本地盘点
 
-从[会话组件快照](coverage-bindings.md)的输出中保存 `registrySnapshot` 对象为 `snapshot.json`。盘点脚本按该快照的 `pagePath` 读取页面入口文件。若快照里是旧路由值，先用核实过的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。从技能目录运行脚本，空库首次整理使用 `--root page`。
+把[会话组件快照](coverage-bindings.md)的完整输出写入 `$knowledge_dir/registry.json`，用本地程序将其中的 `registrySnapshot` 对象保存为 `$knowledge_dir/snapshot.json`。盘点脚本按该快照的 `pagePath` 读取页面入口文件。若快照里是旧路由值，先用核实过的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。从技能目录运行脚本，空库首次整理使用 `--root page`。
 
 ```sh
-python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to/frontend \
+python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend \
   --root page --evidence-root /path/to/backend \
-  --prepare > inventory.json
+  --prepare > "$knowledge_dir/inventory.json"
 ```
 
 只盘点筛选栏时使用 `--root FilterBar`。例如模板中有 `INTERFACE` 和 `direct:GET__api_tech-ops_filters`，两个键都要保留。若同一条接口候选覆盖两项，两项可以引用同一个 `changeId`，候选清单只写一次。接口字段路径用纯文本。对 DTO 对象数组，按源码证据继续盘点元素字段，并在接口候选的字段树中填写对应的 `children`。
@@ -20,13 +26,17 @@ python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to
 
 服务可用后，为本批拟提交的组件读取最新基准。把结果按组件 ID 存入 `contexts.json`，每项包含 `context`（成功读取的正文），首次基线时带 `interfaces`（读取时采用的完整有序清单），唯一待审草稿存在时附 `pending`（完整草稿快照）。校验命令加 `--contexts contexts.json` 后，脚本保留旧草稿中的有效候选。基准缺失、草稿冲突等原因进入 `submissionBlocked`。只有 `submissionReady` 的组件会生成请求，原始盘点和受阻条目的证据继续保留。批准时记录 `reviewDigest`，提交前以同一组参数加 `--approved-digest` 重跑，再按[草稿流程](draft-workflow.md)核对最新基准。
 
+使用[有界快照](contracts/bounded-read.md)时，直接从 `artifactPath` 复制文件到本轮 `mcp/`，无需把正文读入模型上下文。`contexts.json` 中对应组件填写相对于该文件目录的副本路径，例如 `{"contextSnapshot":"mcp/<基准快照标识>.json","pendingSnapshot":"mcp/<草稿快照标识>.json"}`。没有唯一待审草稿时省略 `pendingSnapshot`。脚本核对页面、组件、草稿身份和任务标识，从实际请求提取完整有序接口清单，并加载完整基准用于校验。覆盖计划和请求超出单次上下文预算时，使用[大产物校验与提交](contracts/bounded-read.md#大产物校验与提交)。
+
 以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source` 或 `--dto`，也在这里原样保留。
 
 ```sh
-python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to/frontend \
+python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend \
   --root page --evidence-root /path/to/backend \
-  --check-plan inventory.json --contexts contexts.json > submission.json
+  --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" > "$knowledge_dir/submission.json"
 ```
+
+单个组件的盘点或基准校验失败时，在产物中查看对应阻塞原因。修复原 `inventory.json` 或基准文件后重跑，其他已通过的组件可以继续审批。整页范围不一致、取证来源变化或尚未消解的共享对象冲突仍须先修复。
 
 ### 简化填写
 
@@ -45,7 +55,7 @@ python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to
 }
 ```
 
-组件说明候选可以省略 `change`。离线时先生成待核实服务状态的预览。在线时脚本根据基准生成首次组件候选、复用说明一致的首次待审候选，或只更新正式正文的说明并保留其他字段。正式说明一致时跳过该候选。已登记但未发布且需要修改旧正文时，需提供已核实的组件身份和完整 `change`。其他对象的候选通过 `change` 填写操作、对象身份和所需正文。现有详细填写方式仍可使用。
+组件说明候选可以省略 `change`。离线时先生成待核实服务状态的预览。在线时脚本根据基准生成首次候选或复用说明一致的首次待审候选。已登记且无待审草稿时，使用现有数据库 ID 更新说明并保留已核实的其他字段；已有正式版本时同样只更新说明。说明一致时跳过该候选。其他对象的候选通过 `change` 填写操作、对象身份和所需正文。现有详细填写方式仍可使用。
 
 盘点处置值沿用 `candidate`、`unchanged`、`inapplicable` 和 `blocked`。受阻用 `gap` 写明原因及补齐条件。联动入站和出站结论可写在 `findings.INTERACTION.directions`。已发现的指标口径、双向联动或 DTO 字段仍须填写对应证据，脚本会继续检查。
 
@@ -75,7 +85,7 @@ python3 extract_review_clues.py --snapshot snapshot.json --project-root /path/to
 
 ```shell
 python3 extract_review_clues.py \
-  --snapshot snapshot.json --project-root /path/to/frontend --root MetricsStrip \
+  --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend --root MetricsStrip \
   --evidence-root /path/to/backend --dto direct:search SearchRequest.java SearchResponse.java
 ```
 
@@ -83,7 +93,7 @@ python3 extract_review_clues.py \
 
 `--rate-source` 和 `--page-source` 同样接受文件名或已核实的路径。提取器可追踪 React 本地状态、TypeScript 指标字段和 Java 显式 rate 调用。DTO 嵌套类型按同目录或显式 Java `import` 查找，接口响应结构按实际服务核实。
 
-静态证据不足且结果会影响处置时，使用已有只读观测验证具体链路。运行证据可通过 `--observations runtime-observations.json` 合入线索，每项包含 `key`、`sourceComponent`、`targetComponent`、`triggerEvidence`、`effectEvidence`。观测为空或失败时，将未证实的链路记为缺口。
+静态证据不足且结果会影响处置时，使用已有只读观测验证具体链路。运行证据可通过 `--observations "$knowledge_dir/runtime-observations.json"` 合入线索，每项包含 `key`、`sourceComponent`、`targetComponent`、`triggerEvidence`、`effectEvidence`。观测为空或失败时，将未证实的链路记为缺口。
 
 使用整页本地盘点时，把相同的提取参数传给准备和校验命令。
 

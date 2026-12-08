@@ -26,7 +26,12 @@ public class KnowledgeDataSupportImpl implements KnowledgeDataSupport {
 
     /** 在已登记页面内建立组件身份。 */
     public void registerComponent(KnowledgeQuery query, String id) {
-        mapper.registerComponent(query, id);
+        mapper.registerComponents(query, java.util.Collections.singletonMap(query.getComponentId(), id));
+    }
+
+    /** 批量登记页面组件身份。 */
+    public void registerComponents(KnowledgeQuery query, java.util.Map<String, String> registrations) {
+        mapper.registerComponents(query, registrations);
     }
 
     /** 幂等登记项目身份。 */

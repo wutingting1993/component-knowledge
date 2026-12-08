@@ -2,12 +2,12 @@
 
 ## 确认页面身份
 
-运行 `build_registry_snapshot.py`，从输出的 `registrySnapshot.pageIdentity` 原样取三项身份。
+先运行 `build_registry_snapshot.py`，以 `components.registry.json` 确认页面和组件范围，从输出的 `registrySnapshot.pageIdentity` 原样取三项身份。`registryPath` 是本次定位使用的注册表相对路径，仅用于本地核对。
 
 | `PAGE` 查询字段 | 快照和 MCP 字段 | 脚本来源 |
 | --- | --- | --- |
-| `system_code` | `systemCode` | 运行配置的 `systemCode` |
-| `project_code` | `projectCode` | 同一运行配置的 `projectCode` |
+| `system_code` | `systemCode` | 运行配置的 `KNOWLEDGE_SYSTEM_CODE` |
+| `project_code` | `projectCode` | 同一运行配置的 `KNOWLEDGE_PROJECT_CODE` |
 | `page_path` | `pagePath` | 实体页面入口相对前端项目根目录的路径，保留大小写和扩展名 |
 
 默认在项目内定位 `env_control.js` 或 `env_grey_control.js`。多个配置或入口候选时，核对当前环境及页面装配，再用 `--config`、`--page-source` 指定实际文件。路由用于定位入口。配置缺字段、无法静态解析或页面入口无法确定时，按 `gaps` 修正输入并重跑。查询和提交只使用成功生成的快照身份。
@@ -16,26 +16,35 @@
 
 用 `list_legacy_records` 查询 `PAGE`，按上表映射精确匹配三项身份。
 
-- **已登记**：复用现有页面。
+- **知识库已登记**：复用现有页面。
 - **原先按路由登记**：源文件路径查不到且确认同一页面已有路由记录时，先报告旧记录和目标路径，待确认迁移后继续，避免重复登记。
-- **未登记**：获明确授权后，将快照的 `pagePath` 和构建快照时的前端项目根目录绝对路径 `frontendRoot` 传给 `register_page`。桥接脚本先校验该路径指向项目内的实际文件，再登记并回读。服务不可用时继续本地取证，把页面登记记为待办。
+- **首次纳管**：脚本已定位前端注册表内的页面，且精确查询成功确认知识库尚无该页面或其旧路由记录时，立即调用 MCP `register_page`，无需单独审批。使用快照身份和构建快照时的前端项目根目录绝对路径 `frontendRoot`。按相同业务键回读持久化记录后继续知识整理。知识草稿仍按草稿流程审批。
+- **查询或登记暂时失败**：记录页面登记待办并继续本地取证。查询失败无法确认首次纳管。登记结果不明时按相同业务键回读后再决定是否重试。
 - **MCP 返回 `10100` 或 `10000`**：`10100` 时用快照身份核对已成功的查询记录，有矛盾时记录缺口；`10000` 时核对本次调用的必填字段、类型和白名单，有具体修正依据后重试。
 
 [登记工具契约](contracts/register-page.md)
 
+## 批量登记组件
+
+成功确认页面登记后，用快照的 `systemCode`、`projectCode`、`pagePath` 和原始定位输出的 `registryPath`、`frontendRoot` 调用一次 [register_page_components](contracts/register-page-components.md)。桥接层从注册表读取全部组件 ID，服务复用已有登记并一次补齐缺失的身份，返回页面内组件 ID 到数据库 ID 的映射。传本轮 `reviewRunId` 并将快照文件复制到产物目录。映射键与定位快照不一致时，重新生成快照并核对范围后继续。
+
+组件候选使用新登记后的基准；交互归属和联动目标用映射中的正式 ID。获取不到映射时保留本地取证，标记依赖身份的候选，待服务恢复后重试同一页面的批量登记。知识草稿继续走审批流程。
+
 ## 构建快照
 
-脚本在项目内查找 `components.registry.json`，优先核对页面目录下的注册表，再按候选登记的组件源码定位归属。仍有多个候选时，用 `--registry` 指定已核实的文件。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
+脚本先在项目内查找 `components.registry.json`，再按页面目录名或入口文件名筛选有注册表关联的入口。优先使用页面入口同目录的注册表。注册表在页面子目录时，须有注册组件的源码路径指向该页面目录。多个候选时用 `--page-source` 或 `--registry` 消歧，显式指定的文件仍须满足关联校验。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
 
 从技能目录运行只读脚本。每次处理一页。
 
 ```sh
-python3 build_registry_snapshot.py "$frontend_root" "$page_name"
+python3 build_registry_snapshot.py "$frontend_root" "$page_name" > "$knowledge_dir/registry.json"
 ```
 
-配置支持静态 JSON 对象、JSON 对象赋值及默认导出。结合请求封装核对 `interfaces[].address`。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
+`knowledge_dir` 按[产物目录](review-checkpoints.md#产物目录)设置。指定组件时传 `--component-id "$component_id"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。
 
-每份 `registrySnapshot` 包含页面身份和已确认的组件。可选的 `apiDependencies` 是对象数组，每项包含 `role`（`direct` 或 `upstream`）和非空 `apiId`。下面的依赖会在盘点范围的 `requiredItems` 中生成 `direct:search`。
+配置使用 `window.__env__ = { KNOWLEDGE_SYSTEM_CODE: 'LQ13.03', KNOWLEDGE_PROJECT_CODE: 'report', KNOWLEDGE_SERVICE_CODE: 'report', }`。运行时对象可以使用注释、未加引号的字段、单引号字符串和尾逗号。脚本静态读取，遇到动态表达式时报告缺口。有效的 `KNOWLEDGE_SERVICE_CODE` 在输出顶层映射为 `serviceCode`。结合请求封装核对 `interfaces[].address`。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
+
+每份 `registrySnapshot` 包含页面身份和已确认的组件。可选的 `apiDependencies` 是对象数组，每项包含 `role`（`direct` 或 `upstream`）和非空 `apiId`。注册表的 `inherited` 表示通过上游组件获得数据，生成快照时转为 `upstream`。下面的依赖会在盘点范围的 `requiredItems` 中生成 `direct:search`。
 
 ```json
 {
@@ -54,6 +63,6 @@ python3 build_registry_snapshot.py "$frontend_root" "$page_name"
 
 ## 生成盘点范围
 
-将有效的 `registrySnapshot` 传给 `knowledge_coverage_scope`，并原样写入 `coveragePlan.registrySnapshot`。整页用 `root=page`，子树用 `root=<组件 ID>`。coveragePlan 包含页面身份、范围和快照；`coverageDigest` 是该计划的 SHA-256 摘要。仅兼容旧调用：在未传 `registrySnapshot` 时必须显式设置 `KNOWLEDGE_PAGE_BINDINGS`，不再读取用户目录下的默认绑定文件。
+用本地 `extract_review_clues.py --prepare` 从有效的 `registrySnapshot` 生成盘点范围。小范围也可将快照传给 `knowledge_coverage_scope`。整页用 `root=page`，子树用 `root=<组件 ID>`。coveragePlan 包含页面身份、范围和原始快照；`coverageDigest` 是该计划的 SHA-256 摘要。仅兼容旧调用：未传 `registrySnapshot` 给 MCP 工具时必须显式设置 `KNOWLEDGE_PAGE_BINDINGS`。
 
 知识读取和草稿提交依赖实现知识维护契约的服务，由 MCP 运行环境配置 `KNOWLEDGE_API_BASE`。

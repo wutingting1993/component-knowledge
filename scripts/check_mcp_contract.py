@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Cross-check MCP tool declarations against the contract doc and backend DTOs/routes."""
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -10,8 +11,9 @@ SKILL = ROOT / "skills" / "component-knowledge-maintenance"
 DOC = SKILL / "references" / "contracts" / "knowledge-ingestion.md"
 CONTROLLERS = ROOT / "src" / "main" / "java" / "com" / "cmbchina" / "adapter" / "knowledge" / "web"
 DTO_DIR = ROOT / "src" / "main" / "java" / "com" / "cmbchina" / "application" / "knowledge" / "api" / "dto" / "maintenance"
-LOCAL_FIELDS = {"coveragePlan", "coverageDigest", "approvalToken", "confirmWrite", "confirmPublish", "confirmDiscard", "frontendRoot"}
-EXPECTED_TOOL_COUNT = 20
+LOCAL_FIELDS = {"coveragePlan", "coverageDigest", "approvalToken", "confirmWrite", "confirmPublish",
+                "confirmDiscard", "frontendRoot", "registryPath", "reviewRunId"}
+EXPECTED_TOOL_COUNT = 24
 
 
 def load_server():
@@ -31,6 +33,60 @@ def document_rows():
         if match:
             rows[match.group(1)] = [part.strip() for part in line.split("|")]
     return rows
+
+
+def contract_section(link):
+    match = re.fullmatch(r"\[[^\]]+\]\(([^)#]+)(?:#([^)]*))?\)", link)
+    if match is None:
+        raise ValueError("契约列必须是 Markdown 文档链接")
+    filename, anchor = match.groups()
+    source = (DOC.parent / filename).read_text(encoding="utf-8")
+    if anchor is None:
+        return source
+    heading = re.search(rf"^(#+)[ \t]+`?{re.escape(anchor)}`?[ \t]*$", source, re.MULTILINE)
+    if heading is None:
+        raise ValueError(f"契约章节不存在：{filename}#{anchor}")
+    body = source[heading.end():]
+    following = re.search(rf"^#{{1,{len(heading[1])}}}\s+", body, re.MULTILINE)
+    return body[:following.start()] if following else body
+
+
+def request_fields(section):
+    rows = re.search(
+        r"^\|\s*字段\s*\|[^\n]*\|\s*必填\s*\|[^\n]*\n"
+        r"\|[^\n]*\n((?:\|[^\n]*\n)+)",
+        section, re.MULTILINE,
+    )
+    if rows is None:
+        raise ValueError("缺少逐字段请求表")
+    required, optional = set(), set()
+    for row in rows[1].splitlines():
+        cells = [cell.strip() for cell in row.split("|")]
+        name = re.fullmatch(r"`([A-Za-z_][A-Za-z0-9_]*)`", cells[1])
+        if name is None or cells[3] not in ("是", "否"):
+            raise ValueError(f"请求字段须一行一项并标明必填：{row}")
+        if name[1] in required or name[1] in optional:
+            raise ValueError(f"请求字段重复：{name[1]}")
+        (required if cells[3] == "是" else optional).add(name[1])
+    return required, optional
+
+
+def verify_examples(section, tool, required, optional):
+    for raw in re.findall(r"^\s*```json\s*\n(.*?)^\s*```\s*$", section, re.MULTILINE | re.DOTALL):
+        example = json.loads(raw)
+        if not isinstance(example, dict):
+            continue
+        if example.get("method") == "tools/call":
+            example = example.get("params")
+            if not isinstance(example, dict):
+                raise ValueError("MCP 调用示例缺少 params 对象")
+        elif "arguments" not in example:
+            continue
+        if example.get("name") != tool:
+            raise ValueError("MCP 调用示例的工具名与契约不一致")
+        arguments = example.get("arguments")
+        if not isinstance(arguments, dict) or not set(required) <= arguments.keys() <= set((*required, *optional)):
+            raise ValueError("MCP 调用示例的 arguments 与工具字段声明不一致")
 
 
 def java_routes():
@@ -65,22 +121,31 @@ def verify():
         if cells is None:
             errors.append(f"文档缺少工具行：{name}")
             continue
-        if len(cells) < 6:
-            errors.append(f"{name} 文档表格列数不足")
+        if len(cells) != 5:
+            errors.append(f"{name} 工具索引列数不正确")
             continue
-        doc_required = {part.split("=")[0].strip() for part in cells[2].split(",") if part.strip()}
-        if doc_required != set(required):
-            errors.append(f"{name} 文档必填列与工具声明不一致：{cells[2]}")
+        try:
+            section = contract_section(cells[3])
+            doc_required, doc_optional = request_fields(section)
+            if (doc_required, doc_optional) != (set(required), set(optional)):
+                raise ValueError("文档必填或可选字段与工具声明不一致")
+            verify_examples(section, name, required, optional)
+        except (OSError, ValueError) as error:
+            errors.append(f"{name}：{error}")
         if path:
             expected_route = "/api/v1/knowledge/maintenance/" + path
             if expected_route not in routes:
                 errors.append(f"{name} 后端缺少路由：{expected_route}")
             fields = legacy_fields if path.startswith("legacy/") else maintenance_fields
             forwarded = (set(required) | set(optional)) - LOCAL_FIELDS
+            if name == "register_page_components":
+                forwarded.add("componentIds")
             for field in sorted(forwarded - fields):
                 errors.append(f"{name} 参数 {field} 不在后端 DTO 中")
-            if f"`/{path}`" not in "".join(cells):
+            if cells[2] != f"`/{path}`":
                 errors.append(f"{name} 文档后端端点与声明不一致：{path}")
+        elif cells[2] != "本地":
+            errors.append(f"{name} 文档应标为本地工具")
     for name in rows:
         if name not in server.TOOLS:
             errors.append(f"文档列出未知工具：{name}")

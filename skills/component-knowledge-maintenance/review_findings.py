@@ -95,16 +95,26 @@ def resolve_component_change(changes, component, baseline):
             return changes
         legacy = context.get("legacyContext")
         registered = legacy.get("component") if isinstance(legacy, dict) else None
+        require(isinstance(registered, dict) and registered.get("componentId") == component
+                and formal_id(registered.get("id")), f"{component} 缺少已登记组件身份")
+        proposed = next(change for change in changes if change["changeId"] == "finding:COMPONENT")
+        if context.get("pendingDraftIds") == []:
+            if registered.get("description") == proposed["content"]["description"]:
+                return [change for change in changes if change != proposed]
+            details = legacy.get("componentDetails")
+            fields = proposed["content"]["details"]
+            content = {**proposed["content"], "name": registered.get("name") or proposed["content"]["name"],
+                       "details": {key: details.get(key) for key in fields} if isinstance(details, dict) else fields}
+            return [{**change, "operation": "UPDATE", "objectId": registered["id"], "content": content}
+                    if change == proposed else change for change in changes]
         pending = baseline.get("pending")
         prior = pending.get("changes") if isinstance(pending, dict) else None
-        require(isinstance(registered, dict) and registered.get("componentId") == component
-                and formal_id(registered.get("id")) and isinstance(prior, list),
+        require(isinstance(prior, list),
                 f"{component} 已登记但无正式版本，须提供已核对的组件对象及完整候选正文")
         matches = [change for change in prior if isinstance(change, dict) and change.get("objectType") == "COMPONENT"
                    and change.get("objectId") == registered["id"] and change.get("operation") == "UPDATE"]
         require(len(matches) == 1 and isinstance(matches[0].get("content"), dict),
                 f"{component} 无法从待审草稿确认首次组件候选")
-        proposed = next(change for change in changes if change["changeId"] == "finding:COMPONENT")
         require(matches[0]["content"].get("componentId") == component
                 and matches[0]["content"].get("description") == proposed["content"]["description"],
                 f"{component} 首次待审草稿中的组件说明与本次结论冲突")
