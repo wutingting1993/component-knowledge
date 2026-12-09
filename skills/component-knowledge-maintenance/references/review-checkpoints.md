@@ -4,7 +4,7 @@
 
 下文的 `knowledge_dir` 使用 `init_review_workspace.py` 返回的目录绝对路径。
 
-根目录保存定位输出 `registry.json`、取证队列、`snapshot.json`、`inventory.json`、`contexts.json`、`submission.json` 和本轮校验结果。子代理交接文件写入 `tasks/`。本轮使用的 MCP 快照按原 JSON 文件复制到 `mcp/`，保留工具返回的文件名。后续校验用这份本地副本，MCP 有界续读仍使用工具返回的 `snapshotId`。提交大产物时，由本轮的 `submission.json` 原样复制到 MCP 返回的 `submissionPath`。
+根目录保存总账 `progress.md`、定位输出 `registry.json`、取证队列、`snapshot.json`、`inventory.json`、`contexts.json`、`submission.json` 和本轮校验结果。新会话从[总账](../SKILL.md#更新待办)开始续办。子代理交接文件写入 `tasks/`。本轮使用的 MCP 快照按原 JSON 文件复制到 `mcp/`，保留工具返回的文件名。后续校验用这份本地副本，MCP 有界续读仍使用工具返回的 `snapshotId`。提交大产物时，由本轮的 `submission.json` 原样复制到 MCP 返回的 `submissionPath`。
 
 ## 1. 生成和校验本地盘点
 

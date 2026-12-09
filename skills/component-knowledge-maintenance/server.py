@@ -153,14 +153,31 @@ def issue_approval_token(digest, plan, review_digest=None):
     return token
 
 
-def verify_approval_token(token, digest=None, plan=None, component=None, page=None, request_id=None,
-                          selected_change_ids=None, publish_target=None, review_digest=None):
-    """Validate every available binding; the same token may serve several publish targets."""
+def active_approval_record(token):
     record = _APPROVAL_TOKENS.get(token)
     if not isinstance(record, dict):
         raise ValueError("审批令牌无效，请先运行 validate_knowledge_coverage")
     if time.monotonic() - record["issuedAt"] > APPROVAL_TTL_SECONDS:
         raise ValueError("审批令牌已过期，请重新校验并取得批准")
+    return record
+
+
+def verify_component_approval(record, component, page, request_id, selected_change_ids):
+    if component not in record["components"]:
+        raise ValueError("审批令牌不包含该提交组件")
+    if page is not None and any(record["identity"].get(key) != page.get(key) for key in coverage_check.PAGE_KEYS):
+        raise ValueError("审批令牌与页面身份不匹配")
+    target = record["components"][component]
+    if request_id is not None and target["requestId"] != request_id:
+        raise ValueError("审批令牌与 requestId 不匹配")
+    if selected_change_ids is not None and not set(selected_change_ids) <= set(target["changeIds"]):
+        raise ValueError("审批令牌不包含所选 changeId")
+
+
+def verify_approval_token(token, digest=None, plan=None, component=None, page=None, request_id=None,
+                          selected_change_ids=None, publish_target=None, review_digest=None):
+    """Validate every available binding; the same token may serve several publish targets."""
+    record = active_approval_record(token)
     if publish_target is not None and publish_target in record["consumedTargets"]:
         raise ValueError("该草稿已使用本次审批令牌发布，请先回读发布结果")
     if digest is not None and record["digest"] != digest:
@@ -170,26 +187,12 @@ def verify_approval_token(token, digest=None, plan=None, component=None, page=No
     if review_digest is not None and record["reviewDigest"] != review_digest:
         raise ValueError("审批令牌与完整提交产物摘要不匹配")
     if component is not None:
-        if component not in record["components"]:
-            raise ValueError("审批令牌不包含该提交组件")
-        if page is not None and any(record["identity"].get(key) != page.get(key) for key in coverage_check.PAGE_KEYS):
-            raise ValueError("审批令牌与页面身份不匹配")
-        if request_id is not None and record["components"][component]["requestId"] != request_id:
-            raise ValueError("审批令牌与 requestId 不匹配")
-        if selected_change_ids is not None:
-            allowed = set(record["components"][component]["changeIds"])
-            if not set(selected_change_ids) <= allowed:
-                raise ValueError("审批令牌不包含所选 changeId")
+        verify_component_approval(record, component, page, request_id, selected_change_ids)
 
 
 def consume_approval_target(token, publish_target):
     """Mark one (componentId, draftId) target as published after a successful response."""
-    record = _APPROVAL_TOKENS.get(token)
-    if not isinstance(record, dict):
-        raise ValueError("审批令牌无效，请先运行 validate_knowledge_coverage")
-    if time.monotonic() - record["issuedAt"] > APPROVAL_TTL_SECONDS:
-        raise ValueError("审批令牌已过期，请重新校验并取得批准")
-    record["consumedTargets"].add(publish_target)
+    active_approval_record(token)["consumedTargets"].add(publish_target)
 
 
 def admin_writes_enabled():
@@ -231,16 +234,19 @@ def validate_changes_runtime(changes):
         confirmation = change.get("confirmationStatus")
         if confirmation not in (None, "CONFIRMED", "PENDING"):
             raise ValueError(f"{label}.confirmationStatus 不是允许的状态")
-        evidence = change.get("evidence")
-        if not isinstance(evidence, list):
-            raise ValueError(f"{label}.evidence 必须是数组")
-        for item in evidence:
-            if not isinstance(item, dict) or item.get("kind") not in EVIDENCE_KINDS:
-                raise ValueError(f"{label}.evidence.kind 不是允许的类型")
-            if not isinstance(item.get("source"), str) or not item["source"].strip():
-                raise ValueError(f"{label}.evidence.source 必须是非空字符串")
-            if not isinstance(item.get("excerpt"), str) or not item["excerpt"].strip():
-                raise ValueError(f"{label}.evidence.excerpt 必须是非空字符串")
+        validate_change_evidence(change.get("evidence"), label)
+
+
+def validate_change_evidence(evidence, label):
+    if not isinstance(evidence, list):
+        raise ValueError(f"{label}.evidence 必须是数组")
+    for item in evidence:
+        if not isinstance(item, dict) or item.get("kind") not in EVIDENCE_KINDS:
+            raise ValueError(f"{label}.evidence.kind 不是允许的类型")
+        for field in ("source", "excerpt"):
+            value = item.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{label}.evidence.{field} 必须是非空字符串")
 
 
 def ensure_submit_target(body, plan):

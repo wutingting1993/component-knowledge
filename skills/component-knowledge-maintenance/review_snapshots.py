@@ -86,12 +86,54 @@ def load(snapshot_id, review_run_id):
     return path, snapshot
 
 
+def open_windows_submission(path):
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    class FileAttributeTagInfo(ctypes.Structure):
+        _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create_file.restype = wintypes.HANDLE
+    get_info = kernel32.GetFileInformationByHandleEx
+    get_info.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    get_info.restype = wintypes.BOOL
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = (wintypes.HANDLE,)
+    close_handle.restype = wintypes.BOOL
+
+    generic_read = 0x80000000
+    file_share_read = 1
+    open_existing = 3
+    open_reparse_point = 0x00200000
+    attribute_tag_info = 9
+    handle = create_file(str(path), generic_read, file_share_read, None, open_existing, open_reparse_point, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        info = FileAttributeTagInfo()
+        if not get_info(handle, attribute_tag_info, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if info.attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY):
+            raise ValueError("提交产物必须是普通文件，不能是重解析点")
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except (OSError, ValueError):
+        close_handle(handle)
+        raise
+
+
 def submission(snapshot_id, review_run_id):
     path, snapshot = load(snapshot_id, review_run_id)
     if snapshot["tool"] != "read_component_knowledge":
         raise ValueError("提交产物必须关联组件知识基准快照")
     try:
-        fd = os.open(path.with_suffix(".submission.json"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        submission_path = path.with_suffix(".submission.json")
+        fd = (open_windows_submission(submission_path) if os.name == "nt"
+              else os.open(submission_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK))
         with os.fdopen(fd, encoding="utf-8") as source:
             if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
                 raise ValueError("提交产物必须是普通文件")

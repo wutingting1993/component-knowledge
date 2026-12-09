@@ -152,6 +152,37 @@ def locate_registered_page(args, root, files):
     return page, unique_file(bindings[page], f"{page.relative_to(root)} 的组件注册表")
 
 
+def read_runtime_identity(args, root, files, page, gaps):
+    config_path = (locate_file(args.config, [root], files, "运行配置") if args.config
+                   else unique_file((path for path in files if path.name in CONFIG_NAMES), "运行配置"))
+    require(root in config_path.resolve().parents, f"运行配置不在项目内：{config_path}")
+    config = read_config(config_path)
+    identity = {"systemCode": config.get("KNOWLEDGE_SYSTEM_CODE"),
+                "projectCode": config.get("KNOWLEDGE_PROJECT_CODE"),
+                "pagePath": page.relative_to(root).as_posix()}
+    missing = [key for key, value in identity.items() if not isinstance(value, str) or not value.strip()]
+    require(not missing, f"{config_path} 缺少有效页面身份字段：{', '.join(missing)}")
+    service_code = config.get("KNOWLEDGE_SERVICE_CODE")
+    if not isinstance(service_code, str) or not service_code.strip():
+        gaps.append("缺少有效的 KNOWLEDGE_SERVICE_CODE，请核对运行配置及请求封装")
+        service_code = None
+    return identity, service_code
+
+
+def resolve_component_sources(components, root, files):
+    for key, component in components.items():
+        if not isinstance(component["source"], str) or not component["source"].strip():
+            continue
+        source = Path(component["source"])
+        if not (root / source).is_file():
+            matches = [file for file in files if file.name == source.name
+                       and (source.stem != "index" or file.parent.name == source.parent.name)]
+            source = unique_file(matches, f"{key} 组件源码 {source}")
+        resolved = (root / source).resolve()
+        require(root in resolved.parents, f"{key} 组件源码不在项目内：{source}")
+        component["source"] = resolved.relative_to(root).as_posix()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("frontend_root", type=Path)
@@ -178,30 +209,8 @@ def main():
         require(args.component_id is None or args.component_id in components,
                 f"组件未在页面注册表中登记：{args.component_id}")
 
-        config_path = (locate_file(args.config, [root], files, "运行配置") if args.config
-                       else unique_file((path for path in files if path.name in CONFIG_NAMES), "运行配置"))
-        require(root in config_path.resolve().parents, f"运行配置不在项目内：{config_path}")
-        config = read_config(config_path)
-        identity = {"systemCode": config.get("KNOWLEDGE_SYSTEM_CODE"),
-                    "projectCode": config.get("KNOWLEDGE_PROJECT_CODE"),
-                    "pagePath": page.relative_to(root).as_posix()}
-        missing = [key for key, value in identity.items() if not isinstance(value, str) or not value.strip()]
-        require(not missing, f"{config_path} 缺少有效页面身份字段：{', '.join(missing)}")
-        service_code = config.get("KNOWLEDGE_SERVICE_CODE")
-        if not isinstance(service_code, str) or not service_code.strip():
-            gaps.append("缺少有效的 KNOWLEDGE_SERVICE_CODE，请核对运行配置及请求封装")
-            service_code = None
-        for key, component in components.items():
-            if not isinstance(component["source"], str) or not component["source"].strip():
-                continue
-            source = Path(component["source"])
-            if not (root / source).is_file():
-                matches = [file for file in files if file.name == source.name
-                           and (source.stem != "index" or file.parent.name == source.parent.name)]
-                source = unique_file(matches, f"{key} 组件源码 {source}")
-            resolved = (root / source).resolve()
-            require(root in resolved.parents, f"{key} 组件源码不在项目内：{source}")
-            component["source"] = resolved.relative_to(root).as_posix()
+        identity, service_code = read_runtime_identity(args, root, files, page, gaps)
+        resolve_component_sources(components, root, files)
         candidate = {"pageIdentity": identity, "components": components}
         scope(identity, "page", candidate)
         snapshot = candidate
