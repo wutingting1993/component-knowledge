@@ -41,7 +41,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 生成 `inventory.json` 后，主 Agent 根据盘点键和入口线索建立[取证队列](references/bounded-evidence.md#2-派发与交接)。**深入读取源码前，有两个或更多互不依赖的任务就绪且子 Agent 工具可用时，主 Agent 必须调用工具，按可用席位启动多个子 Agent，再继续详细取证。** 依赖未齐时只补派发所需的线索，任务就绪后立即派发。只有一个轻量任务、任务须顺序执行或子 Agent 无法启动时，按原有预算和检查点顺序取证，并在待办中记录原因。
 
-子 Agent 按任务分配独立上下文和结果文件，只回传简短摘要和路径。主 Agent 核验结果、更新待办、补发就绪任务，并负责覆盖校验、审批、MCP 提交与回读。
+子 Agent 按任务分配独立上下文和结果文件，只回传简短摘要和路径。主 Agent 核验结果、更新待办并补发就绪任务。候选准备和校验按第 3 节分工，审批、MCP 提交和回读由主 Agent 负责。
 
 ### 核对实现和业务资料
 
@@ -66,6 +66,14 @@ description: Use when the user explicitly asks to organize or update a component
 知识服务尚不可用时，继续使用本地盘点记录生成离线候选和缺口。存量状态写为待核对，保留已证实的源码事实。
 
 ## 3. 生成候选并完成校验
+
+以总账中的本阶段为派发入口。子 Agent 工具可用时，主 Agent 必须调用工具派发下列任务，按产物依赖推进：
+
+- **准备候选**。按组件或独立盘点范围分派子 Agent，各自把结果写入 `tasks/` 下的独立文件。主 Agent 核对证据和共享对象归属，将结果合并到同一份 `inventory.json`。
+- **本地校验**。盘点和基准文件准备好后，派发子 Agent 执行本地校验，交回生成的 `submission.json`、校验结果和受阻项。
+- **覆盖校验**。本地校验通过后，派发子 Agent 使用同一份 `submission.json` 中的 `coveragePlan` 执行覆盖校验，并将结果保存到本轮目录。
+
+子 Agent 或所需工具不可用时，由主 Agent 执行可用的步骤，受阻项记在原账本条目。主 Agent 核对已校验的候选、范围和摘要，确认本地校验与覆盖校验对应同一份最终产物后，再勾选本阶段。续办时从首个缺失或失效的产物继续。
 
 按[取证与候选规则](references/evidence.md)核对 COMPONENT、PAGE、FLOW、KNOWLEDGE、INTERFACE、APPLICABILITY、PAGE_FLOW、INTERACTION、COMPONENT_RELATION，以及工具返回的所有其他必查项。每个接口分别核对。INTERACTION 与 COMPONENT_RELATION 必须进入同一份 coveragePlan 的 items、discovery 和逐组件 review；交互候选导致计划变化时须重算 coverageDigest 并重新审批，不得在校验后单独追加。用同一份盘点记录串联存量身份及版本、证据、实质差异、处置、changeId 和缺口。组件无正式数据库 ID 时仍要查完本组件交互，已核实的交互标为待正式 ID。
 
