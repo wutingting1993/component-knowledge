@@ -317,53 +317,59 @@ def check_structured_review(component, row, clues):
                         f"{label} 缺少类型、含义、必填或可空性")
 
 
+def has_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate_evidence(change, label):
+    evidence = change.get("evidence")
+    require(isinstance(evidence, list) and evidence and all(
+        isinstance(item, dict) and all(has_text(item.get(key)) for key in ("kind", "source", "excerpt"))
+        for item in evidence), f"{label}缺少证据")
+
+
+def validate_interaction(change):
+    require(has_text(change.get("changeId")), "交互候选缺少 changeId")
+    require(has_text(change.get("objectId")), "交互候选缺少 objectId")
+    label = f"{change['changeId']} 交互"
+    content = change.get("content")
+    require(isinstance(content, dict), f"{label}缺少正文")
+    owner = content.get("componentId")
+    require(has_text(owner) and not owner.startswith("new:"), f"{label}必须归属正式组件数据库 ID")
+    require(has_text(content.get("action")), f"{label}缺少动作")
+    require(content.get("sortOrder") is None or type(content["sortOrder"]) is int,
+            f"{label}排序值必须是整数")
+    validate_evidence(change, label)
+    return owner
+
+
+def validate_relation(change, owners):
+    label = f"{change.get('changeId')} 联动"
+    content = change.get("content")
+    require(isinstance(content, dict), f"{label}缺少正文")
+    reference = content.get("interactionId")
+    require(reference in owners, f"{label}引用了未提交的交互")
+    target = content.get("targetComponentId")
+    require(has_text(target), f"{label}缺少目标组件")
+    require(target != owners.get(reference), f"{label}不能指向自身")
+    require(has_text(content.get("effect")), f"{label}缺少影响说明")
+    require(content.get("sortOrder") is None or type(content["sortOrder"]) is int,
+            f"{label}排序值必须是整数")
+    validate_evidence(change, label)
+
+
 def validate_interaction_changes(changes, component_id=None):
     """Validate interaction candidates before any draft reaches the service."""
     require(isinstance(changes, list), "交互候选必须是数组")
-    interaction_ids = set()
     owners = {}
     for change in changes:
         require(isinstance(change, dict), "交互候选格式无效")
-        if change.get("objectType") != "INTERACTION":
-            continue
-        require(isinstance(change.get("changeId"), str) and change["changeId"].strip(), "交互候选缺少 changeId")
-        require(isinstance(change.get("objectId"), str) and change["objectId"].strip(), "交互候选缺少 objectId")
-        object_id = change["objectId"]
-        interaction_ids.add(object_id)
-        content = change.get("content")
-        require(isinstance(content, dict), f"{change['changeId']} 交互缺少正文")
-        owner = content.get("componentId")
-        require(isinstance(owner, str) and owner.strip() and not owner.startswith("new:"),
-                f"{change['changeId']} 交互必须归属正式组件数据库 ID")
-        action = content.get("action")
-        require(isinstance(action, str) and action.strip(), f"{change['changeId']} 交互缺少动作")
-        require(content.get("sortOrder") is None or type(content["sortOrder"]) is int,
-                f"{change['changeId']} 交互排序值必须是整数")
-        evidence = change.get("evidence")
-        require(isinstance(evidence, list) and evidence and all(
-            isinstance(item, dict) and all(isinstance(item.get(k), str) and item[k].strip()
-                                           for k in ("kind", "source", "excerpt"))
-            for item in evidence), f"{change['changeId']} 交互缺少证据")
-        owners[object_id] = owner
+        if change.get("objectType") == "INTERACTION":
+            owner = validate_interaction(change)
+            owners[change["objectId"]] = owner
     for change in changes:
-        if change.get("objectType") != "COMPONENT_RELATION":
-            continue
-        content = change.get("content")
-        require(isinstance(content, dict), f"{change.get('changeId')} 联动缺少正文")
-        reference = content.get("interactionId")
-        require(reference in interaction_ids, f"{change.get('changeId')} 联动引用了未提交的交互")
-        target = content.get("targetComponentId")
-        require(isinstance(target, str) and target.strip(), f"{change.get('changeId')} 联动缺少目标组件")
-        require(target != owners.get(reference), f"{change.get('changeId')} 联动不能指向自身")
-        require(isinstance(content.get("effect"), str) and content["effect"].strip(),
-                f"{change.get('changeId')} 联动缺少影响说明")
-        require(content.get("sortOrder") is None or type(content["sortOrder"]) is int,
-                f"{change.get('changeId')} 联动排序值必须是整数")
-        evidence = change.get("evidence")
-        require(isinstance(evidence, list) and evidence and all(
-            isinstance(item, dict) and all(isinstance(item.get(k), str) and item[k].strip()
-                                           for k in ("kind", "source", "excerpt"))
-            for item in evidence), f"{change.get('changeId')} 联动缺少证据")
+        if change.get("objectType") == "COMPONENT_RELATION":
+            validate_relation(change, owners)
     if component_id is not None:
         for change in changes:
             if change.get("objectType") == "INTERACTION" and isinstance(change.get("content"), dict):
@@ -373,23 +379,16 @@ def validate_interaction_changes(changes, component_id=None):
     return True
 
 
-def validate_component(component, row, clues, page, registry_components, *, offline):
-    key = component["componentId"]
-    if isinstance(row, dict) and "validationError" in row:
-        reason = row["validationError"]
-        require(isinstance(reason, str) and reason.strip()
-                and set(row) == {"validationError", "items", "request"} and row["request"] is None
-                and row["items"] == {name: {"status": "blocked", "evidence": reason, "changeIds": []}
-                                     for name in component["requiredItems"]},
-                f"{key} 隔离记录无效")
-        return []
-    require(isinstance(row, dict) and isinstance(row.get("items"), dict), f"{key} 缺少盘点项")
-    items = row["items"]
-    missing_items = [name for name in component["requiredItems"] if name not in items]
-    require(not missing_items, f"{key} 缺少盘点项：{', '.join(missing_items)}")
-    if clues is not None:
-        check_structured_review(component, row, clues)
-    request = row.get("request")
+def validate_blocked_component(component, row, key):
+    reason = row["validationError"]
+    require(isinstance(reason, str) and reason.strip()
+            and set(row) == {"validationError", "items", "request"} and row["request"] is None
+            and row["items"] == {name: {"status": "blocked", "evidence": reason, "changeIds": []}
+                                 for name in component["requiredItems"]},
+            f"{key} 隔离记录无效")
+
+
+def component_changes(row, request, key, *, offline):
     require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
     if request is not None and "sourceRevision" in request:
         require("baseVersionId" not in request, f"{key} 首次基线请求含 baseVersionId，请用 --check-plan 和 --contexts 重新生成")
@@ -401,42 +400,82 @@ def validate_component(component, row, clues, page, registry_components, *, offl
     require(isinstance(changes, list) and all(isinstance(c, dict) for c in changes), f"{key} 候选请求无效")
     validate_interaction_changes(changes, key)
     for change in changes:
-        operation, kind, object_id = (change.get(field) for field in ("operation", "objectType", "objectId"))
+        operation = change.get("operation")
         if operation in ("LINK", "UPGRADE_REFERENCE"):
             version = change.get("targetVersionId")
-            require(isinstance(version, str) and version.strip() and not version.startswith("new:"),
+            require(has_text(version) and not version.startswith("new:"),
                     f"{key}/{change.get('changeId')} 引用须使用正式对象版本")
         if change.get("operation") == "CREATE" and change.get("objectType") == "INTERFACE":
             content = change.get("content")
             require(isinstance(content, dict), f"{key} 新增接口缺少正文")
             method, address = content.get("method"), content.get("address")
-            require(all(isinstance(value, str) and value.strip() for value in (method, address)),
+            require(all(has_text(value) for value in (method, address)),
                     f"{key} 新增接口缺少方法或地址")
+    return changes
+
+
+def validate_coverage_item(name, item, key, changes, registry_components):
+    require(isinstance(item, dict), f"{key}/{name} 缺少处置记录")
+    status = item.get("status")
+    require(status in ("candidate", "unchanged", "inapplicable", "blocked"), f"{key}/{name} 状态无效")
+    if "waitFor" in item:
+        check_wait_for(item, registry_components, f"{key}/{name}")
+    evidence = item.get("evidence")
+    require(has_text(evidence), f"{key}/{name} 缺少证据或阻塞依据")
+    ids = item.get("changeIds", [])
+    require(isinstance(ids, list) and all(isinstance(i, str) and i for i in ids)
+            and bool(ids) == (status == "candidate"), f"{key}/{name} 候选归属无效")
+    if name in TYPES:
+        require(all(any(c.get("changeId") == i and c.get("objectType") == name for c in changes)
+                    for i in ids), f"{key}/{name} 候选类型不匹配")
+    return ids
+
+
+def validate_covered_changes(items, key, changes, registry_components):
     covered = []
     for name, item in items.items():
-        require(isinstance(item, dict), f"{key}/{name} 缺少处置记录")
-        status = item.get("status")
-        require(status in ("candidate", "unchanged", "inapplicable", "blocked"), f"{key}/{name} 状态无效")
-        if "waitFor" in item:
-            check_wait_for(item, registry_components, f"{key}/{name}")
-        evidence = item.get("evidence")
-        require(isinstance(evidence, str) and evidence.strip(), f"{key}/{name} 缺少证据或阻塞依据")
-        ids = item.get("changeIds", [])
-        require(isinstance(ids, list) and all(isinstance(i, str) and i for i in ids)
-                and bool(ids) == (status == "candidate"), f"{key}/{name} 候选归属无效")
-        if name in TYPES:
-            require(all(any(c.get("changeId") == i and c.get("objectType") == name for c in changes)
-                        for i in ids), f"{key}/{name} 候选类型不匹配")
-        covered.extend(ids)
+        covered.extend(validate_coverage_item(name, item, key, changes, registry_components))
     ids = [change.get("changeId") for change in changes]
-    require(all(isinstance(i, str) and i for i in ids) and len(ids) == len(set(ids))
+    require(all(has_text(i) for i in ids) and len(ids) == len(set(ids))
             and set(ids) == set(covered), f"{key} 候选与盘点记录不一致")
+
+
+def validate_component(component, row, clues, page, registry_components, *, offline):
+    key = component["componentId"]
+    if isinstance(row, dict) and "validationError" in row:
+        validate_blocked_component(component, row, key)
+        return []
+    require(isinstance(row, dict) and isinstance(row.get("items"), dict), f"{key} 缺少盘点项")
+    items = row["items"]
+    missing_items = [name for name in component["requiredItems"] if name not in items]
+    require(not missing_items, f"{key} 缺少盘点项：{', '.join(missing_items)}")
+    if clues is not None:
+        check_structured_review(component, row, clues)
+    request = row.get("request")
+    changes = component_changes(row, request, key, offline=offline)
+    validate_covered_changes(items, key, changes, registry_components)
     if request is not None:
         require(bool(changes) and request.get("componentId") == key
                 and all(request.get(k) == v for k, v in page.items())
-                and isinstance(request.get("requestId"), str) and request["requestId"].strip()
+                and has_text(request.get("requestId"))
                 and "expectedPendingDraft" in request, f"{key} 提交身份、requestId 或草稿基准缺失")
     return changes
+
+
+def validate_shared_changes(changes, key, shared_interfaces, shared_mutations):
+    for change in changes:
+        operation, kind, object_id = (change.get(field) for field in ("operation", "objectType", "objectId"))
+        if operation in ("UPDATE", "EXPIRE") and kind != "COMPONENT" and isinstance(object_id, str) and object_id:
+            object_key = (kind, object_id)
+            require(object_key not in shared_mutations or shared_mutations[object_key] == key,
+                    f"{key} 重复修改共享对象 {object_key}，已由 {shared_mutations.get(object_key)} 提出")
+            shared_mutations[object_key] = key
+        if operation == "CREATE" and kind == "INTERFACE":
+            content = change["content"]
+            identity_key = (content["method"].strip().upper(), content["address"].strip())
+            require(identity_key not in shared_interfaces,
+                    f"{key} 重复新增接口 {identity_key}，已由 {shared_interfaces.get(identity_key)} 提出")
+            shared_interfaces[identity_key] = key
 
 
 def validate(identity, plan, *, offline=False):
@@ -457,18 +496,6 @@ def validate(identity, plan, *, offline=False):
         key = component["componentId"]
         changes = validate_component(component, rows[key], discovery[key] if discovery is not None else None,
                                      page, registry_components, offline=offline)
-        for change in changes:
-            operation, kind, object_id = (change.get(field) for field in ("operation", "objectType", "objectId"))
-            if operation in ("UPDATE", "EXPIRE") and kind != "COMPONENT" and isinstance(object_id, str) and object_id:
-                object_key = (kind, object_id)
-                require(object_key not in shared_mutations or shared_mutations[object_key] == key,
-                        f"{key} 重复修改共享对象 {object_key}，已由 {shared_mutations.get(object_key)} 提出")
-                shared_mutations[object_key] = key
-            if operation == "CREATE" and kind == "INTERFACE":
-                content = change["content"]
-                identity_key = (content["method"].strip().upper(), content["address"].strip())
-                require(identity_key not in shared_interfaces,
-                        f"{key} 重复新增接口 {identity_key}，已由 {shared_interfaces.get(identity_key)} 提出")
-                shared_interfaces[identity_key] = key
+        validate_shared_changes(changes, key, shared_interfaces, shared_mutations)
     payload = json.dumps([page, expected, plan], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()

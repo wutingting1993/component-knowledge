@@ -156,6 +156,19 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def read_pending_snapshot(path, context, expected):
+    pending = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(pending, dict) and pending.get("tool") == "read_knowledge_draft"
+            and pending.get("reviewRunId") == context.get("reviewRunId")
+            and isinstance(pending.get("arguments"), dict) and isinstance(pending.get("data"), dict)
+            and isinstance(pending["data"].get("id"), str)
+            and pending["arguments"].get("draftId") == pending["data"]["id"]
+            and all(pending["arguments"].get(key) == expected[key] for key in ("systemCode", "projectCode"))
+            and context["data"].get("pendingDraftIds") == [pending["data"]["id"]],
+            f"{expected['componentId']} 的待审草稿快照与 MCP 基准不匹配")
+    return pending["data"]
+
+
 def read_context_files(path, identity, component, row):
     require("contextSnapshot" in row and row.keys() <= {"contextSnapshot", "pendingSnapshot"},
             "必须提供组件基准快照，且不能混用 MCP 快照和内联基准")
@@ -172,16 +185,7 @@ def read_context_files(path, identity, component, row):
     if "interfaces" in context["arguments"]:
         baseline["interfaces"] = context["arguments"]["interfaces"]
     if "pendingSnapshot" in row:
-        pending = json.loads((path.parent / row["pendingSnapshot"]).read_text(encoding="utf-8"))
-        require(isinstance(pending, dict) and pending.get("tool") == "read_knowledge_draft"
-                and pending.get("reviewRunId") == context.get("reviewRunId")
-                and isinstance(pending.get("arguments"), dict) and isinstance(pending.get("data"), dict)
-                and isinstance(pending["data"].get("id"), str)
-                and pending["arguments"].get("draftId") == pending["data"]["id"]
-                and all(pending["arguments"].get(key) == expected[key] for key in ("systemCode", "projectCode"))
-                and context["data"].get("pendingDraftIds") == [pending["data"]["id"]],
-                f"{component} 的待审草稿快照与 MCP 基准不匹配")
-        baseline["pending"] = pending["data"]
+        baseline["pending"] = read_pending_snapshot(path.parent / row["pendingSnapshot"], context, expected)
     return baseline, context["reviewRunId"]
 
 
@@ -204,51 +208,26 @@ def load_contexts(path, identity):
     return contexts
 
 
-def run(args):
-    require(args.check_plan or args.contexts is None and args.approved_digest is None,
-            "服务基准和获批摘要只能用于 --check-plan")
-    sources = {}
-    source_texts = {}
-
-    def read(path):
-        resolved = path.resolve()
-        require(scratch_file_allowed(path.absolute()) and scratch_file_allowed(resolved),
-                f"取证文件超出 .scratch 读取范围：{path}")
-        if resolved not in source_texts:
-            data = resolved.read_bytes()
-            sources[str(resolved)] = hashlib.sha256(data).hexdigest()
-            source_texts[resolved] = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-        return source_texts[resolved]
-
-    snapshot = json.loads(read(args.snapshot))
-    identity = snapshot["pageIdentity"]
-    entries = scope(identity, args.root, snapshot)
-    plan = json.loads(args.check_plan.read_text(encoding="utf-8")) if args.check_plan else None
-    if args.check_plan:
-        require(isinstance(plan, dict) and plan.get("root") == args.root and plan.get("registrySnapshot") == snapshot,
-                "计划与提取输入的范围或快照不一致")
-    local_inventory = args.prepare or (plan is not None and "sourceDigests" in plan)
-    roots = {path.resolve() for path in (args.project_root, *args.evidence_root)}
-    files = list(project_files(roots, scratch=local_inventory)) if (
-        local_inventory or args.dto or args.rate_source or args.page_source or args.observations
-    ) else []
+def evidence_files(args, roots, local_inventory):
+    if not any((local_inventory, args.dto, args.rate_source, args.page_source, args.observations)):
+        return [], []
+    files = list(project_files(roots, scratch=local_inventory))
     ordinary = [path for path in files if ".scratch" not in path.parts]
+    return files, ordinary
+
+
+def locate_dto_inputs(dto_args, roots, ordinary):
     dto_inputs = {key: (locate_file(request, roots, ordinary, f"{key} 请求 DTO"),
                         locate_file(response, roots, ordinary, f"{key} 响应 DTO"))
-                  for key, request, response in args.dto}
-    require(len(dto_inputs) == len(args.dto), "接口 DTO 参数重复")
-    documents = []
-    document_candidates = []
-    if local_inventory:
-        documents, document_candidates = document_paths(roots, args.scratch_topic, Path(identity["pagePath"]), files)
-        sources_found = [locate_file(value, roots, ordinary, "附加证据") for value in args.source]
-        for path in (*documents, *sources_found):
-            read(path)
-    require(local_inventory or args.contexts is None and args.approved_digest is None,
-            "生成或复核候选需要先用 --prepare 生成盘点记录")
+                  for key, request, response in dto_args}
+    require(len(dto_inputs) == len(dto_args), "接口 DTO 参数重复")
+    return dto_inputs
+
+
+def collect_discovery(args, snapshot, entries, roots, ordinary, dto_inputs, local_inventory, read):
     discovery = {}
     used_dtos = set()
-    page_source = args.project_root / identity["pagePath"] if local_inventory else None
+    page_source = args.project_root / snapshot["pageIdentity"]["pagePath"] if local_inventory else None
     if args.page_source:
         page_source = locate_file(args.page_source, roots, ordinary, "页面入口")
     rate_source = locate_file(args.rate_source, roots, ordinary, "指标计算源码") if args.rate_source else None
@@ -278,29 +257,42 @@ def run(args):
             }
             used_dtos.add(key)
     if args.observations:
-        observations = json.loads(read(locate_file(args.observations, roots, ordinary, "运行证据")))
-        require(isinstance(observations, list), "运行证据须为数组")
-        for observation in observations:
-            names = ("key", "sourceComponent", "targetComponent", "triggerEvidence", "effectEvidence")
-            if not isinstance(observation, dict) or any(
-                not isinstance(observation.get(name), str) or not observation[name].strip() for name in names
-            ):
-                raise ValueError("运行证据缺少稳定键、组件身份或触发与响应证据")
-            source_id, target_id = observation["sourceComponent"], observation["targetComponent"]
-            if source_id == target_id or not {source_id, target_id} <= snapshot["components"].keys():
-                raise ValueError("运行证据的组件身份与快照不一致")
-            for component in (source_id, target_id):
-                if component in discovery:
-                    key = f"runtime:{observation['key']}"
-                    interactions = discovery[component]["interactions"]
-                    require(key not in interactions, f"运行证据键重复：{key}")
-                    interactions[key] = f"{observation['triggerEvidence']}; {observation['effectEvidence']}"
+        path = locate_file(args.observations, roots, ordinary, "运行证据")
+        add_observations(json.loads(read(path)), snapshot["components"], discovery)
     require(not dto_inputs.keys() - used_dtos,
             "DTO 对应接口不在提取范围：" + ", ".join(sorted(dto_inputs.keys() - used_dtos)))
-    if args.prepare:
-        inventory = prepare(snapshot, args.root, entries, discovery, documents, sources)
-        inventory["sourceDocumentCandidates"] = [str(path) for path in document_candidates]
-        return inventory
+    return discovery
+
+
+def add_observations(observations, components, discovery):
+    require(isinstance(observations, list), "运行证据须为数组")
+    names = ("key", "sourceComponent", "targetComponent", "triggerEvidence", "effectEvidence")
+    for observation in observations:
+        if not isinstance(observation, dict) or any(
+            not isinstance(observation.get(name), str) or not observation[name].strip() for name in names
+        ):
+            raise ValueError("运行证据缺少稳定键、组件身份或触发与响应证据")
+        source_id, target_id = observation["sourceComponent"], observation["targetComponent"]
+        if source_id == target_id or not {source_id, target_id} <= components.keys():
+            raise ValueError("运行证据的组件身份与快照不一致")
+        for component in (source_id, target_id):
+            if component in discovery:
+                key = f"runtime:{observation['key']}"
+                interactions = discovery[component]["interactions"]
+                require(key not in interactions, f"运行证据键重复：{key}")
+                interactions[key] = f"{observation['triggerEvidence']}; {observation['effectEvidence']}"
+
+
+def read_plan(args, snapshot):
+    if not args.check_plan:
+        return None
+    plan = json.loads(args.check_plan.read_text(encoding="utf-8"))
+    require(isinstance(plan, dict) and plan.get("root") == args.root and plan.get("registrySnapshot") == snapshot,
+            "计划与提取输入的范围或快照不一致")
+    return plan
+
+
+def finish_review(args, identity, plan, discovery, documents, sources, local_inventory):
     if plan is None:
         return discovery
     check_sources(plan, discovery)
@@ -312,6 +304,47 @@ def run(args):
     require(args.approved_digest is None or args.approved_digest == artifact["reviewDigest"],
             "候选与获批摘要不一致，请重新核对审批")
     return artifact
+
+
+def run(args):
+    require(args.check_plan or args.contexts is None and args.approved_digest is None,
+            "服务基准和获批摘要只能用于 --check-plan")
+    sources = {}
+    source_texts = {}
+
+    def read(path):
+        resolved = path.resolve()
+        require(scratch_file_allowed(path.absolute()) and scratch_file_allowed(resolved),
+                f"取证文件超出 .scratch 读取范围：{path}")
+        if resolved not in source_texts:
+            data = resolved.read_bytes()
+            sources[str(resolved)] = hashlib.sha256(data).hexdigest()
+            source_texts[resolved] = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        return source_texts[resolved]
+
+    snapshot = json.loads(read(args.snapshot))
+    identity = snapshot["pageIdentity"]
+    entries = scope(identity, args.root, snapshot)
+    plan = read_plan(args, snapshot)
+    local_inventory = args.prepare or (plan is not None and "sourceDigests" in plan)
+    roots = {path.resolve() for path in (args.project_root, *args.evidence_root)}
+    files, ordinary = evidence_files(args, roots, local_inventory)
+    dto_inputs = locate_dto_inputs(args.dto, roots, ordinary)
+    documents = []
+    document_candidates = []
+    if local_inventory:
+        documents, document_candidates = document_paths(roots, args.scratch_topic, Path(identity["pagePath"]), files)
+        sources_found = [locate_file(value, roots, ordinary, "附加证据") for value in args.source]
+        for path in (*documents, *sources_found):
+            read(path)
+    require(local_inventory or args.contexts is None and args.approved_digest is None,
+            "生成或复核候选需要先用 --prepare 生成盘点记录")
+    discovery = collect_discovery(args, snapshot, entries, roots, ordinary, dto_inputs, local_inventory, read)
+    if args.prepare:
+        inventory = prepare(snapshot, args.root, entries, discovery, documents, sources)
+        inventory["sourceDocumentCandidates"] = [str(path) for path in document_candidates]
+        return inventory
+    return finish_review(args, identity, plan, discovery, documents, sources, local_inventory)
 
 
 if __name__ == "__main__":

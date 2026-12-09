@@ -83,7 +83,7 @@ MCP 本地工具，按路径分段读取快照文件的 `data`。
 
 ## 大产物校验与提交
 
-将 `--check-plan` 生成的[完整提交产物](common-schema.md#提交产物)复制到组件基准快照的 `submissionPath`。同一批次每个可提交组件使用自己的基准快照及产物路径，并写入同一份已核对的完整批次产物。桥接层从快照定位文件，文件必须为常规文件，且宿主须支持打开时拒绝跟随符号链接。
+将 `--check-plan` 生成的[完整提交产物](common-schema.md#提交产物)原样复制到组件基准快照的 `submissionPath`。Windows 可使用 PowerShell 的 `Copy-Item -LiteralPath` 复制。本地校验和提交仅传快照标识等短参数，由 MCP 读取完整文件。保留覆盖计划中的全部候选和盘点项。每个可提交组件使用自己的基准快照及产物路径，并复制同一份已核对的完整批次产物。桥接层只接受常规文件，拒绝符号链接和 Windows 重解析点。
 
 ### validate_knowledge_artifact
 
