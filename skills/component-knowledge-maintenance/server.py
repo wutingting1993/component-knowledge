@@ -347,6 +347,8 @@ def call_tool(name, arguments):
         identity = snapshot["arguments"]
         plan = artifact["coveragePlan"]
         if name == "validate_knowledge_artifact":
+            if identity["componentId"] not in artifact["submissionReady"]:
+                raise ValueError("基准快照对应的组件未达到提交条件，请检查本轮产物的 submissionBlocked")
             page = {key: identity[key] for key in coverage_check.PAGE_KEYS}
             digest = coverage_check.validate(page, plan)
             if digest != artifact.get("coverageDigest"):

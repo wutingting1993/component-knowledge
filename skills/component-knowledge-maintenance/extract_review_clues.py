@@ -2,9 +2,11 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
+from tempfile import NamedTemporaryFile
 
 from coverage_check import PAGE_KEYS, require, scope, validate
 from project_files import locate_file, project_files, unique_file
@@ -127,6 +129,23 @@ def trace_state_links(snapshot, project_root, page_path, page, control, setter, 
                     )
 
 
+def write_output(path, result):
+    path = path.absolute()
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", delete=False,
+                                dir=path.parent) as handle:
+            temporary = Path(handle.name)
+            json.dump(result, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    keys = ("mode", "reviewDigest", "coverageDigest", "submissionReady", "submissionBlocked", "sourceDocuments")
+    return {"output": str(path), **{key: result[key] for key in keys if key in result}}
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="strict", newline="\n")
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
@@ -138,7 +157,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="Generate a page review inventory")
     mode.add_argument("--check-plan", type=Path, help="Validate the local review and emit checked candidates")
-    parser.add_argument("--evidence-root", type=Path, action="append", default=[], help="Additional project root for glossary discovery")
+    parser.add_argument("--evidence-root", type=Path, action="append", default=[],
+                        help="Additional project root containing relevant GLOSSARY.md or .scratch")
     parser.add_argument("--scratch-topic", type=Path, action="append", default=[], help="Relevant .scratch directory")
     parser.add_argument("--source", type=Path, action="append", default=[], help="Additional verified evidence file")
     parser.add_argument("--contexts", type=Path, help="Saved service baselines to generate submission requests")
@@ -148,11 +168,28 @@ def main():
                         help="JSON array of observed component interactions from a project runtime probe")
     parser.add_argument("--dto", nargs=3, action="append", default=[],
                         metavar=("INTERFACE_KEY", "REQUEST_DTO", "RESPONSE_DTO"))
+    parser.add_argument("--response-dto", nargs=2, action="append", default=[],
+                        metavar=("INTERFACE_KEY", "RESPONSE_DTO"),
+                        help="Discover response fields for a verified interface without a request DTO")
+    parser.add_argument("--output", type=Path, help="Write the validated JSON file and print a short summary")
     args = parser.parse_args()
     try:
         result = run(args)
+        if args.output is not None:
+            blocked = result.get("submissionBlocked")
+            if blocked:
+                if result["mode"] == "offline":
+                    ready = any("validationError" not in row for row in result["coveragePlan"]["components"].values())
+                else:
+                    ready = bool(result["submissionReady"])
+                require(ready, "\n".join(blocked.values()))
+            result = write_output(args.output, result)
+            if args.prepare:
+                result["evidenceRoots"] = sorted({str(path.resolve())
+                                                  for path in (args.project_root, *args.evidence_root)})
     except (OSError, ValueError) as exc:
-        parser.error(str(exc))
+        prefix = "本轮未生成产物：\n" if args.output is not None else ""
+        parser.error(prefix + str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
@@ -209,18 +246,20 @@ def load_contexts(path, identity):
 
 
 def evidence_files(args, roots, local_inventory):
-    if not any((local_inventory, args.dto, args.rate_source, args.page_source, args.observations)):
+    if not any((local_inventory, args.dto, args.response_dto, args.rate_source, args.page_source, args.observations)):
         return [], []
     files = list(project_files(roots, scratch=local_inventory))
     ordinary = [path for path in files if ".scratch" not in path.parts]
     return files, ordinary
 
 
-def locate_dto_inputs(dto_args, roots, ordinary):
+def locate_dto_inputs(dto_args, response_args, roots, ordinary):
     dto_inputs = {key: (locate_file(request, roots, ordinary, f"{key} 请求 DTO"),
                         locate_file(response, roots, ordinary, f"{key} 响应 DTO"))
                   for key, request, response in dto_args}
-    require(len(dto_inputs) == len(dto_args), "接口 DTO 参数重复")
+    dto_inputs.update({key: (None, locate_file(response, roots, ordinary, "响应 DTO"))
+                       for key, response in response_args})
+    require(len(dto_inputs) == len(dto_args) + len(response_args), "接口 DTO 参数重复")
     return dto_inputs
 
 
@@ -252,9 +291,9 @@ def collect_discovery(args, snapshot, entries, roots, ordinary, dto_inputs, loca
         for key in discovery[entry["componentId"]]["interfaces"].keys() & dto_inputs.keys():
             request, response = dto_inputs[key]
             row = discovery[entry["componentId"]]
-            row.setdefault("interfaceFields", {})[key] = {
-                **dto_fields(request, "request", read, ordinary), **dto_fields(response, "response.data", read, ordinary),
-            }
+            fields = dto_fields(request, "request", read, ordinary) if request is not None else {}
+            fields.update(dto_fields(response, "response.data", read, ordinary))
+            row.setdefault("interfaceFields", {})[key] = fields
             used_dtos.add(key)
     if args.observations:
         path = locate_file(args.observations, roots, ordinary, "运行证据")
@@ -329,7 +368,7 @@ def run(args):
     local_inventory = args.prepare or (plan is not None and "sourceDigests" in plan)
     roots = {path.resolve() for path in (args.project_root, *args.evidence_root)}
     files, ordinary = evidence_files(args, roots, local_inventory)
-    dto_inputs = locate_dto_inputs(args.dto, roots, ordinary)
+    dto_inputs = locate_dto_inputs(args.dto, args.response_dto, roots, ordinary)
     documents = []
     document_candidates = []
     if local_inventory:

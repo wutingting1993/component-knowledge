@@ -42,6 +42,29 @@ def build_finding_change(component, key, finding, evidence, registry):
             **details, "changeId": f"finding:{key}", "evidence": [evidence]}, False
 
 
+def index_interface_fields(fields, prefix, by_path):
+    require(isinstance(fields, list), f"{prefix} 接口字段须为数组")
+    for field in fields:
+        require(isinstance(field, dict) and isinstance(field.get("path"), str), f"{prefix} 接口字段缺少 path")
+        path = f"{prefix}.{field['path']}"
+        by_path.setdefault(path, []).append(field)
+        index_interface_fields(field.get("children", []), prefix, by_path)
+
+
+def reuse_interface_field_facts(review, content):
+    by_path = {}
+    for group in content.get("inputs", []):
+        index_interface_fields(group["fields"], f"request.{group['location']}", by_path)
+        index_interface_fields(group["fields"], "request", by_path)
+    index_interface_fields(content.get("outputs", []), "response.data", by_path)
+    for path, record in review["fields"].items():
+        matches = by_path.get(path, [])
+        if len(matches) == 1 and not record.get("gap") and record["codeCheck"].get("status") != "excluded":
+            for field in ("type", "required", "nullable", "meaning"):
+                if field in matches[0]:
+                    record.setdefault(field, matches[0][field])
+
+
 def apply_finding(component, key, finding, row, registry):
     label = f"{component}/{key}"
     item = row["items"].get(key, {})
@@ -56,6 +79,9 @@ def apply_finding(component, key, finding, row, registry):
         change, automatic = build_finding_change(component, key, finding, evidence, registry)
         row["proposedChanges"].append(change)
         change_ids.append(change["changeId"])
+        interface = row["review"].get("interfaces", {}).get(key)
+        if interface is not None and change.get("operation") in ("CREATE", "UPDATE") and isinstance(change.get("content"), dict):
+            reuse_interface_field_facts(interface, change["content"])
     elif status == "blocked":
         require(bool(finding.get("gap")), f"{label} 受阻结论须填写缺口或等待条件")
     new_item = {"status": status, "evidence": summary, "changeIds": change_ids}

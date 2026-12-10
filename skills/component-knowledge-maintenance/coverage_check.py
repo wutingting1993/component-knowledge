@@ -388,6 +388,65 @@ def validate_blocked_component(component, row, key):
             f"{key} 隔离记录无效")
 
 
+def text_errors(value, fields, path, errors):
+    for field in fields:
+        if not has_text(value.get(field)):
+            errors.append(f"{path}.{field} 应为非空字符串")
+
+
+def reject_json_constant(value):
+    raise ValueError(value)
+
+
+def candidate_content_errors(change, component):
+    kind = change.get("objectType")
+    if change.get("operation") not in ("CREATE", "UPDATE") or kind not in ("KNOWLEDGE", "APPLICABILITY", "INTERFACE"):
+        return []
+    path = f"{component}/{change.get('changeId')} content"
+    content = change.get("content")
+    if not isinstance(content, dict):
+        return [f"{path} 应为对象"]
+    errors = []
+    if kind == "KNOWLEDGE":
+        text_errors(content, ("title", "content"), path, errors)
+        enums = {"type": ("BUSINESS", "TECHNICAL"),
+                 "kind": ("BUSINESS_RULE", "METRIC_RULE", "TECHNICAL_RULE", "CONFLICT")}
+    elif kind == "APPLICABILITY":
+        text_errors(content, ("knowledgeId", "targetId"), path, errors)
+        enums = {"targetType": ("COMPONENT", "PAGE", "FLOW", "INTERFACE")}
+        if type(content.get("unconditional")) is not bool:
+            errors.append(f"{path}.unconditional 应为布尔值")
+        for field in ("condition", "exception", "replacesKnowledgeId"):
+            if content.get(field) is not None and not isinstance(content[field], str):
+                errors.append(f"{path}.{field} 应为字符串或 null")
+    else:
+        text_errors(content, ("method", "path", "address", "serviceCode"), path, errors)
+        examples = content.get("examples")
+        if not isinstance(examples, list):
+            return [*errors, f"{path}.examples 应为数组"]
+        for index, example in enumerate(examples):
+            item = f"{path}.examples[{index}]"
+            if not isinstance(example, dict):
+                errors.append(f"{item} 应为对象")
+                continue
+            text_errors(example, ("id", "name"), item, errors)
+            if not isinstance(example.get("description"), str):
+                errors.append(f"{item}.description 应为字符串")
+            for field in ("request", "response"):
+                value = example.get(field)
+                try:
+                    if not isinstance(value, str):
+                        raise ValueError(field)
+                    json.loads(value, parse_constant=reject_json_constant)
+                except (ValueError, RecursionError):
+                    errors.append(f"{item}.{field} 应为可解析为 JSON 的字符串")
+        return errors
+    for field, choices in enums.items():
+        if content.get(field) not in choices:
+            errors.append(f"{path}.{field} 收到 {content.get(field)!r}，允许 {'、'.join(choices)}")
+    return errors
+
+
 def component_changes(row, request, key, *, offline):
     require(request is None or isinstance(request, dict), f"{key} 候选请求无效")
     if request is not None and "sourceRevision" in request:
@@ -398,6 +457,8 @@ def component_changes(row, request, key, *, offline):
     else:
         changes = request.get("changes") if request is not None else []
     require(isinstance(changes, list) and all(isinstance(c, dict) for c in changes), f"{key} 候选请求无效")
+    errors = [error for change in changes for error in candidate_content_errors(change, key)]
+    require(not errors, "候选正文校验失败\n" + "\n".join(errors))
     validate_interaction_changes(changes, key)
     for change in changes:
         operation = change.get("operation")
@@ -405,12 +466,6 @@ def component_changes(row, request, key, *, offline):
             version = change.get("targetVersionId")
             require(has_text(version) and not version.startswith("new:"),
                     f"{key}/{change.get('changeId')} 引用须使用正式对象版本")
-        if change.get("operation") == "CREATE" and change.get("objectType") == "INTERFACE":
-            content = change.get("content")
-            require(isinstance(content, dict), f"{key} 新增接口缺少正文")
-            method, address = content.get("method"), content.get("address")
-            require(all(has_text(value) for value in (method, address)),
-                    f"{key} 新增接口缺少方法或地址")
     return changes
 
 

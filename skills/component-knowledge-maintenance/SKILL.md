@@ -39,9 +39,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ### 分派取证
 
-生成 `inventory.json` 后，主 Agent 根据盘点键和入口线索建立[取证队列](references/bounded-evidence.md#2-派发与交接)。**深入读取源码前，有两个或更多互不依赖的任务就绪且子 Agent 工具可用时，主 Agent 必须调用工具，按可用席位启动多个子 Agent，再继续详细取证。** 依赖未齐时只补派发所需的线索，任务就绪后立即派发。只有一个轻量任务、任务须顺序执行或子 Agent 无法启动时，按原有预算和检查点顺序取证，并在待办中记录原因。
-
-子 Agent 按任务分配独立上下文和结果文件，只回传简短摘要和路径。主 Agent 核验结果、更新待办并补发就绪任务。候选准备和校验按第 3 节分工，审批、MCP 提交和回读由主 Agent 负责。
+生成 `inventory.json` 后，先从注册表和实际调用确定组件入口、接口方法与地址。单组件默认由主 Agent 取证。前端按状态、请求和刷新链路核对，后端按路由、字段来源和约束核对。独立任务就绪且并发能缩短等待时，按[取证队列](references/bounded-evidence.md#2-派发与交接)分派。审批、MCP 提交和回读由主 Agent 负责。
 
 ### 核对实现和业务资料
 
@@ -67,13 +65,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 3. 生成候选并完成校验
 
-以总账中的本阶段为派发入口。子 Agent 工具可用时，主 Agent 必须调用工具派发下列任务，按产物依赖推进：
-
-- **准备候选**。按组件或独立盘点范围分派子 Agent，各自把结果写入 `tasks/` 下的独立文件。主 Agent 核对证据和共享对象归属，将结果合并到同一份 `inventory.json`。
-- **本地校验**。盘点和基准文件准备好后，派发子 Agent 执行本地校验，交回生成的 `submission.json`、校验结果和受阻项。
-- **覆盖校验**。本地校验通过后，派发子 Agent 使用同一份 `submission.json` 中的 `coveragePlan` 执行覆盖校验，并将结果保存到本轮目录。
-
-子 Agent 或所需工具不可用时，由主 Agent 执行可用的步骤，受阻项记在原账本条目。主 Agent 核对已校验的候选、范围和摘要，确认本地校验与覆盖校验对应同一份最终产物后，再勾选本阶段。续办时从首个缺失或失效的产物继续。
+主 Agent 合并已经核实的盘点、存量基准和候选，执行本地校验与 MCP 覆盖校验。续办从总账中首个缺失或失效的产物继续。修正候选正文时复用仍有效的取证。
 
 按[取证与候选规则](references/evidence.md)核对 COMPONENT、PAGE、FLOW、KNOWLEDGE、INTERFACE、APPLICABILITY、PAGE_FLOW、INTERACTION、COMPONENT_RELATION，以及工具返回的所有其他必查项。每个接口分别核对。INTERACTION 与 COMPONENT_RELATION 必须进入同一份 coveragePlan 的 items、discovery 和逐组件 review；交互候选导致计划变化时须重算 coverageDigest 并重新审批，不得在校验后单独追加。用同一份盘点记录串联存量身份及版本、证据、实质差异、处置、changeId 和缺口。组件无正式数据库 ID 时仍要查完本组件交互，已核实的交互标为待正式 ID。
 
@@ -83,9 +75,9 @@ description: Use when the user explicitly asks to organize or update a component
 
 审批前必须通过[本地校验](references/review-checkpoints.md)，使用脚本生成的候选与摘要。服务基准传入后，脚本保留完整旧草稿的候选，并列出 `submissionReady`、`submissionBlocked` 和原因。
 
-用 `extract_review_clues.py --check-plan inventory.json --contexts contexts.json` 加上与准备阶段相同的范围及取证参数，生成提交用的 `coveragePlan`。用产物中的 `coveragePlan` 调用 `validate_knowledge_coverage`，并从同一产物原样取出组件的 `request` 作为提交参数。首次基线的请求由脚本填入 `sourceRevision` 和有序 `interfaces`，正式版增量请求由脚本填入 `baseVersionId`。收到缺项报错时，按消息中的具体键修正 `inventory.json` 再重新生成。
+填写正文前查看本轮对象的[简短示例](references/review-checkpoints.md#候选正文)。复用准备阶段的参数，执行 `extract_review_clues.py --check-plan inventory.json --contexts contexts.json --output submission.json`。脚本检查覆盖和候选正文，并从基准生成提交请求。收到字段错误时修正原盘点并重跑，按本次成功输出的路径和摘要继续。
 
-完整覆盖计划或请求超出输出预算时，使用[大产物校验与提交](references/contracts/bounded-read.md#大产物校验与提交)的引用方式，沿用同一审批和基准核对步骤。
+将本次成功生成的 `submission.json` 原样复制到可提交组件基准快照返回的 `submissionPath`，使用 [validate_knowledge_artifact](references/contracts/bounded-read.md#validate_knowledge_artifact) 签发令牌。核对返回的两个摘要与本轮输出一致。旧调用仍可内联完整计划。
 
 ## 4. 展示候选并取得审批
 
@@ -104,9 +96,8 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 6. 逐组件提交草稿
 
-- 无正式版本时用 [submit_initial_knowledge_draft](references/contracts/submit-initial-knowledge-draft.md)，已有正式版本时用 [submit_knowledge_draft](references/contracts/submit-knowledge-draft.md)。
-- 交互与联动单独取证时，先用 [read_component_interactions](references/contracts/interaction-graph.md) 读取交互图，再用 [submit_interaction_candidates](references/contracts/interaction-graph.md) 提交同组候选。首次整理使用批量登记取得的组件数据库 ID。联动的 `interactionId` 必须等于同批 INTERACTION 候选的 `objectId`（CREATE 用 `new:` 临时键），禁止自环。批量登记暂不可用且依赖正式 ID 时，按 `waitFor` 保留证据和恢复条件。
-- 提交使用同一份 `coveragePlan`、`coverageDigest`、`approvalToken` 和 `expectedPendingDraft`。令牌由该计划的覆盖校验签发，令牌与计划不匹配时桥接层拒绝。按依赖顺序逐组件提交和回读。
+- 使用同一份获批文件，通过 [submit_knowledge_artifact](references/contracts/bounded-read.md#submit_knowledge_artifact) 按依赖顺序提交并回读。桥接层从产物选择首次基线或正式版增量请求，并携带产物中的待审草稿基准。
+- 联动的 `interactionId` 必须等于同批 INTERACTION 的 `objectId`，CREATE 使用 `new:` 临时键，禁止自环。首次整理用批量登记取得的正式组件 ID。登记暂不可用时按 `waitFor` 保留已核实的证据和恢复条件。
 
 ## 7. 回读草稿并核对提交内容
 
