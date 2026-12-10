@@ -1,4 +1,9 @@
 package com.cmbchina.application.knowledge.api.dto.maintenance;
+import com.cmbchina.application.knowledge.api.dto.InterfaceKnowledgeRequest;
+import java.util.List;
+import java.util.Map;
+import javax.validation.Valid;
+import javax.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.Builder;
@@ -20,6 +25,8 @@ public class MaintenanceRequest {
     private String componentId;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private java.util.List<String> componentIds;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Map<String, @NotNull List<@NotNull @Valid InterfaceKnowledgeRequest>> baselineInterfaces;
     private String serviceCode;
     private String serviceType;
     private String localPath;

@@ -190,10 +190,18 @@ public class KnowledgeMaintenanceApplicationServiceImpl implements KnowledgeMain
         return access.registerPage(request);
     }
 
-    /** 同一事务内批量登记并回读持久化身份。 */
+    /** 同一事务内批量登记并读取指定组件的知识基准。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public JsonNode registerComponents(MaintenanceRequest request) {
-        return access.registerComponents(request);
+        ObjectNode result = access.registerComponents(request);
+        ObjectNode baselines = result.putObject("baselines");
+        if (request.getBaselineInterfaces() != null) {
+            request.getBaselineInterfaces()
+                    .forEach((component, interfaces) -> baselines.set(component,
+                            readContext(MaintenanceRequest.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                                    .pagePath(request.getPagePath()).componentId(component).interfaces(interfaces).build())));
+        }
+        return result;
     }
 
     private Map<String, JsonNode> index(JsonNode values) {

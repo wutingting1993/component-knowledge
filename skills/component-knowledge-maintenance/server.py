@@ -37,7 +37,7 @@ TOOLS = {
     "validate_knowledge_artifact": (None, ("reviewRunId", "snapshotId"), (), "从受控产物校验完整覆盖，签发原流程令牌"),
     "submit_knowledge_artifact": (None, ("reviewRunId", "snapshotId", "componentId", "coverageDigest", "approvalToken"), (), "提交获批产物中的单组件草稿，通过既有校验，不发布"),
     "register_page": ("register", (*SCOPE, "pagePath", "frontendRoot"), ("serviceCode", "serviceType", "localPath", "pageName", "pageDescription"), "核实前端项目内的页面入口文件后幂等登记，返回持久化身份"),
-    "register_page_components": ("components/register", (*SCOPE, "pagePath", "frontendRoot", "registryPath"), ("reviewRunId",), "一次登记页面注册表中的全部组件身份，返回正式组件 ID"),
+    "register_page_components": ("components/register", (*SCOPE, "pagePath", "frontendRoot", "registryPath"), ("reviewRunId", "baselineInterfaces"), "登记整页组件身份，并可为指定组件返回知识基准"),
 
     "read_component_knowledge": ("context", IDENTITY, ("interfaces", "reviewRunId"), "读取当前组件基准及完整知识，不发布"),
     "search_knowledge_objects": ("objects/search", SCOPE, ("objectType", "keyword", "offset", "limit"), "搜索同项目对象，结果不替代明确版本全文"),
@@ -78,6 +78,8 @@ def property_schema(name):
             "method": {"type": "string", "minLength": 1},
             "address": {"type": "string", "minLength": 1},
         }, "required": ["method", "address"], "additionalProperties": False}}
+    if name == "baselineInterfaces":
+        return {"type": "object", "additionalProperties": property_schema("interfaces")}
     if name in ("coveragePlan", "registrySnapshot", "keys", "filters", "row"):
         return {"type": "object"}
     if name == "entity":
@@ -260,6 +262,16 @@ def ensure_submit_target(body, plan):
         raise ValueError("整理清单中该组件的 request 无效")
 
 
+def validate_interfaces(interfaces):
+    if not isinstance(interfaces, list) or any(
+        not isinstance(item, dict)
+        or set(item) != {"method", "address"}
+        or any(not isinstance(item[field], str) or not item[field].strip() for field in ("method", "address"))
+        for item in interfaces
+    ):
+        raise ValueError("interfaces 必须为 method、address 非空的对象数组")
+
+
 def call_tool(name, arguments):
     """Forward a validated named operation; never accept a path from the model."""
     if name not in TOOLS or not isinstance(arguments, dict):
@@ -308,14 +320,7 @@ def call_tool(name, arguments):
     if "changes" in arguments:
         validate_changes_runtime(arguments["changes"])
     if "interfaces" in arguments:
-        interfaces = arguments["interfaces"]
-        if not isinstance(interfaces, list) or any(
-            not isinstance(item, dict)
-            or set(item) != {"method", "address"}
-            or any(not isinstance(item[field], str) or not item[field].strip() for field in ("method", "address"))
-            for item in interfaces
-        ):
-            raise ValueError("interfaces 必须为 method、address 非空的对象数组")
+        validate_interfaces(arguments["interfaces"])
     if name in _ADMIN_WRITE_TOOLS and arguments.get("entity") in VERSION_MANAGED_LEGACY:
         raise ValueError("交互基础表由发布链维护，禁止通过 legacy 写工具修改")
     if name in _ADMIN_WRITE_TOOLS and not admin_writes_enabled():
@@ -392,6 +397,12 @@ def call_tool(name, arguments):
         components = read_components(registry, {}, [])
         coverage_check.require(bool(components) and "page" not in components, "页面组件注册表缺少有效组件 ID")
         body["componentIds"] = sorted(components)
+        if "baselineInterfaces" in body:
+            targets = body["baselineInterfaces"]
+            if not isinstance(targets, dict) or not targets.keys() <= components.keys() or review_run_id is None:
+                raise ValueError("baselineInterfaces 须以注册表组件为键，并提供 reviewRunId")
+            for interfaces in targets.values():
+                validate_interfaces(interfaces)
     if name == "submit_interaction_candidates":
         coverage_check.validate_interaction_changes(body["changes"], body["componentId"])
     if name.startswith("submit_"):
@@ -431,6 +442,18 @@ def call_tool(name, arguments):
         coverage_check.require(isinstance(ids, dict) and set(ids) == set(body["componentIds"])
                                and all(coverage_check.formal_id(value) for value in ids.values())
                                and len(set(ids.values())) == len(ids), "组件批量登记未返回完整的正式 ID")
+        if "baselineInterfaces" in body:
+            contexts = data.get("baselines")
+            targets = body["baselineInterfaces"]
+            coverage_check.require(isinstance(contexts, dict) and contexts.keys() == targets.keys()
+                                   and all(isinstance(context, dict) for context in contexts.values()),
+                                   "组件批量登记未返回全部请求的知识基准")
+            data["baselines"] = {}
+            for component, interfaces in targets.items():
+                identity = {key: body[key] for key in (*SCOPE, "pagePath")}
+                identity.update(componentId=component, interfaces=interfaces)
+                data["baselines"][component] = review_snapshots.save(
+                    "read_component_knowledge", identity, contexts[component], review_run_id)
     if review_run_id is not None:
         return review_snapshots.save(name, body, data, review_run_id)
     return data

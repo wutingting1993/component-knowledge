@@ -102,7 +102,7 @@ def java_routes():
 
 def dto_fields(name):
     text = (DTO_DIR / name).read_text(encoding="utf-8")
-    return set(re.findall(r"private\s+[\w<>,. ]+\s+(\w+)\s*;", text))
+    return set(re.findall(r"private\s+[\w<>,.@\s]+\s+(\w+)\s*;", text))
 
 
 def verify():
