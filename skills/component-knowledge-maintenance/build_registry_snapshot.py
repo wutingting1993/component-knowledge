@@ -7,6 +7,7 @@ import sys
 
 from coverage_check import require, scope
 from project_files import locate_file, project_files, unique_file
+from review_io import parse_json, utf8_text, write_json
 
 
 ENTRY_SUFFIXES = {".tsx", ".jsx", ".ts", ".js", ".vue", ".svelte"}
@@ -55,7 +56,7 @@ def runtime_object_json(source):
 
 def read_config(path):
     try:
-        source = path.read_text(encoding="utf-8-sig").strip()
+        source = utf8_text(path, path.read_bytes()).strip()
         source = re.sub(rf"\A(?:\s|{JS_COMMENT})*", "", source)
         runtime = re.match(r"window\s*\.\s*__env__\s*=", source)
         require(runtime is not None, "运行配置必须使用 window.__env__ = { ... }")
@@ -67,7 +68,7 @@ def read_config(path):
 
 
 def read_components(path, verified, gaps):
-    registry = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_object)
+    registry = parse_json(path, utf8_text(path, path.read_bytes()), object_pairs_hook=unique_object)
     entries = registry.get("components") if isinstance(registry, dict) else registry
     require(isinstance(entries, (dict, list)), f"{path} 缺少组件对象或数组")
     components = {}
@@ -187,6 +188,7 @@ def resolve_component_sources(components, root, files):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="strict", newline="\n")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("frontend_root", type=Path)
     parser.add_argument("page_name", help="页面目录名或入口文件名")
@@ -195,6 +197,7 @@ def main():
     parser.add_argument("--component-id", help="指定组件 ID 时，要求它在该页面的注册表中")
     parser.add_argument("--config", help="已核实的运行配置；用来消歧同名配置")
     parser.add_argument("--verified", default="{}", help="按组件 ID 补录已核实的源码和装配关系（JSON）")
+    parser.add_argument("--output", type=Path, help="将完整快照直接保存为 UTF-8 JSON")
     args = parser.parse_args()
     if Path(args.page_name).name != args.page_name or args.page_name in ("", ".", ".."):
         parser.error("page_name 必须是页面目录名或文件名")
@@ -226,6 +229,13 @@ def main():
         result["registryPath"] = registry_path
     if service_code is not None:
         result["serviceCode"] = service_code
+    if args.output is not None and snapshot is not None:
+        try:
+            write_json(args.output, result)
+        except OSError as exc:
+            parser.error(f"无法写入快照 {args.output}：{exc}")
+        result = {"output": str(args.output.resolve()), "pageIdentity": snapshot["pageIdentity"],
+                  "registryPath": registry_path, "gaps": gaps}
     print(json.dumps(result, ensure_ascii=False))
     return 0 if snapshot is not None else 1
 

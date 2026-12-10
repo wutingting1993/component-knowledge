@@ -4,23 +4,23 @@
 
 下文的 `knowledge_dir` 使用 `init_review_workspace.py` 返回的目录绝对路径。
 
-根目录保存总账 `progress.md`、定位输出 `registry.json`、取证队列、`snapshot.json`、`inventory.json`、`contexts.json`、`submission.json` 和本轮校验结果。新会话从[总账](../SKILL.md#更新待办)开始续办。子代理交接文件写入 `tasks/`。本轮使用的 MCP 快照按原 JSON 文件复制到 `mcp/`，保留工具返回的文件名。后续校验用这份本地副本，MCP 有界续读仍使用工具返回的 `snapshotId`。提交大产物时，由本轮的 `submission.json` 原样复制到 MCP 返回的 `submissionPath`。
+根目录保存总账 `progress.md`、定位输出 `registry.json`、取证队列、`inventory.json`、`contexts.json`、`submission.json` 和本轮校验结果。新会话从[总账](../SKILL.md#更新待办)开始续办。子代理交接文件写入 `tasks/`。本轮使用的 MCP 快照按原 JSON 文件复制到 `mcp/`，保留工具返回的文件名。后续校验用这份本地副本，MCP 有界续读仍使用工具返回的 `snapshotId`。提交大产物时，由本轮的 `submission.json` 原样复制到 MCP 返回的 `submissionPath`。
 
 ## 1. 生成和校验本地盘点
 
-把[会话组件快照](coverage-bindings.md)的完整输出写入 `$knowledge_dir/registry.json`，用本地程序将其中的 `registrySnapshot` 对象保存为 `$knowledge_dir/snapshot.json`。盘点脚本按该快照的 `pagePath` 读取页面入口文件。若快照里是旧路由值，先用核实过的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。从技能目录运行脚本，空库首次整理使用 `--root page`。
+用[会话组件快照](coverage-bindings.md)的 `--output` 直接保存完整 `registry.json`，将同一文件传给盘点脚本。续办时仍可传旧轮次的内层快照。盘点脚本按快照的 `pagePath` 从 `--project-root` 指定的前端根目录读取页面入口。若快照里是旧路由值，先用核实过的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。从技能目录运行脚本，空库首次整理使用 `--root page`。
 
 ```sh
-python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend \
+python3 extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root /path/to/frontend \
   --root page --evidence-root /path/to/project-repository \
   --prepare --output "$knowledge_dir/inventory.json"
 ```
 
 只盘点筛选栏时使用 `--root FilterBar`。例如模板中有 `INTERFACE` 和 `direct:GET__api_tech-ops_filters`，两个键都要保留。若同一条接口候选覆盖两项，两项可以引用同一个 `changeId`，候选清单只写一次。接口字段路径用纯文本。对 DTO 对象数组，按源码证据继续盘点元素字段，并在接口候选的字段树中填写对应的 `children`。
 
-`--evidence-root` 使用包含目标资料的项目根，例如 `D:/code/tech-ops-analysis`。准备成功时回显搜索根和命中的资料。脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余主题仅列在 `sourceDocumentCandidates`，核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
+`--evidence-root` 使用包含目标资料的项目根，例如 `D:/code/tech-ops-analysis`。准备成功时回显搜索根和命中的资料。脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余候选按主题目录去重，目标相关主题优先。模型从 `sourceDocumentCandidates` 核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
 
-在 `inventory.json` 只填写逐组件的盘点项、`review`、`scan` 和 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。提取为空时仍需按实现核实，受阻时在 `scan.item` 填对应受阻盘点键。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
+在 `inventory.json` 只填写逐组件的盘点项、`review`、`scan` 和 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。模型自动核对空结果，不将提取为空视为已证实无内容。显式传入的 DTO 按方向查看 `discovery.dtoSources`，自动阅读类型、嵌套源码和序列化配置，再填写接口 `dtoReview.request` 或 `dtoReview.response` 的 `status: checked` 和 `evidence`。补录漏出的字段；确认某方向没有字段时在该方向填 `noFieldsEvidence`，说明实际响应或请求契约。回调线索按 `discovery.callbackCandidates` 的键填写 `review.callbackReview`，状态和证据记录实际回调、状态写入及是否有消费者。有证据支持动作但没有下游消费者时只整理交互。证据不足时填 `status: blocked`、已查位置和具体 `gap`，同步处置对应盘点项。若续办的旧盘点缺少新线索，重新准备并合并已核实结论。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
 
 用同一组输入参数把 `--prepare` 换成 `--check-plan inventory.json`。脚本重提取线索，核对来源摘要，验证指定范围的覆盖和候选。传 `--output` 时脚本生成 UTF-8 JSON，并回显路径和 `reviewDigest`。本轮校验失败且无组件可继续时返回非零，旧产物不可用于本轮。保持原标准输出模式的调用可省略 `--output`。没有服务基准时产物的 `mode` 是 `offline`，用于审查和续办。
 
@@ -31,7 +31,7 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proj
 以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source`、`--dto` 或 `--response-dto`，也在这里原样保留。
 
 ```sh
-python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend \
+python3 extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root /path/to/frontend \
   --root page --evidence-root /path/to/project-repository \
   --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
 ```
@@ -39,7 +39,20 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proj
 Windows PowerShell 可在技能目录执行以下单行命令。`$knowledge_dir` 是初始化返回的本轮目录，`$frontend_root` 是已核实的前端根，`$repo_root` 是包含资料的项目根。
 
 ```powershell
-python extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root "$frontend_root" --root FilterBar --evidence-root "$repo_root" --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
+python extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root "$frontend_root" --root FilterBar --evidence-root "$repo_root" --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
+```
+
+在 Windows `cmd.exe` 中，从技能根目录运行以下命令。只需按本轮任务修改开头的变量。
+
+```cmd
+set "repo_root=D:\repo"
+set "frontend_root=%repo_root%\frontend"
+set "knowledge_dir=D:\review"
+set "page_name=TechOpsAnalysis"
+set "component_id=FilterBar"
+
+python build_registry_snapshot.py "%frontend_root%" "%page_name%" --component-id "%component_id%" --output "%knowledge_dir%\registry.json"
+python extract_review_clues.py --snapshot "%knowledge_dir%\registry.json" --project-root "%frontend_root%" --root "%component_id%" --evidence-root "%repo_root%" --prepare --output "%knowledge_dir%\inventory.json"
 ```
 
 准备时使用同一组范围和取证参数，将最后的校验与输出参数替换为 `--prepare --output "$knowledge_dir/inventory.json"`。
@@ -107,7 +120,7 @@ python extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proje
 
 ```shell
 python3 extract_review_clues.py \
-  --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend --root MetricsStrip \
+  --snapshot "$knowledge_dir/registry.json" --project-root /path/to/frontend --root MetricsStrip \
   --evidence-root /path/to/project-repository --dto direct:search SearchRequest.java SearchResponse.java
 ```
 

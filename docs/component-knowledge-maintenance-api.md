@@ -33,7 +33,7 @@ Identity：systemCode、projectCode、pagePath、componentId 为必填 string，
 | `/restore` | Identity、requestId、targetVersionId:string、expectedCurrentVersionId:string | confirmRestore:boolean，默认 false | RESTORE 预览或发布结果 |
 | `/baseline` | Identity、requestId、sourceRevision:string、meta:ComponentDetails | changes:array | MIGRATION Draft |
 | `/legacy/get` | entity:string、keys:object | 无 | 单行对象 |
-| `/legacy/list` | entity:string | filters:object、offset:integer=0、limit:integer=20（1–100） | 对象数组 |
+| `/legacy/list` | entity:string、filters:object（无条件用 `{}`） | offset:integer=0、limit:integer=20（1–100） | 对象数组 |
 | `/legacy/upsert` | entity:string、row:object | 无 | 写入后的对象 |
 | `/legacy/delete` | entity:string、keys:object | 无 | affected:integer |
 

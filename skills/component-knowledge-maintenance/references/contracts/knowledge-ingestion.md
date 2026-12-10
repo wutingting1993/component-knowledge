@@ -45,6 +45,8 @@
 
 `entity` 只接受 `LegacyEntity` 的 14 个枚举名；`keys` / `filters` / `row` 的字段名必须在对应表白名单内，否则桥接层或后端返回 10000。`COMPONENT_INTERACTION` 与 `COMPONENT_RELATION` 由发布事务维护，禁止通过 legacy 写工具修改；只读核验仍允许。
 
+首次基线可为已有页面登记记录建立页面对象版本。发布响应的 `objectVersionIds` 来自最终版本清单，实际业务变更以选中的候选为准。发布后规则的 `confirmationStatus` 保留其已核实状态。
+
 ## 守卫与确认
 
 - 基础表写工具默认关闭。必须设置 `KNOWLEDGE_MCP_ENABLE_ADMIN_WRITES=true` 才能调用；`confirmWrite` 必须显式为 `true`。

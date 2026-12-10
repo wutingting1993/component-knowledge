@@ -186,6 +186,18 @@ def check_code_evidence(record, extracted, label):
     return status
 
 
+def check_automatic_review(sources, records, label, gap):
+    require(isinstance(sources, dict) and isinstance(records, dict) and sources.keys() <= records.keys(),
+            f"{label} 缺少模型源码核对记录")
+    for name in sources:
+        record = records[name]
+        require(isinstance(record, dict) and has_text(record.get("evidence")),
+                f"{label}/{name} 缺少模型核实的代码位置和结论")
+        status = record.get("status")
+        require(status == "checked" or status == "blocked" and gap and has_text(record.get("gap")),
+                f"{label}/{name} 核对未完成或缺少具体证据缺口")
+
+
 def check_structured_review(component, row, clues):
     key = component["componentId"]
     review = row.get("review")
@@ -260,6 +272,9 @@ def check_structured_review(component, row, clues):
     for name in metrics:
         visit(name)
 
+    callbacks = clues.get("callbackCandidates", {})
+    check_automatic_review(callbacks, review.get("callbackReview", {}), f"{key}/回调",
+                           row["items"]["INTERACTION"].get("status") == "blocked")
     for direction in ("inbound", "outbound"):
         directions = review.get("directions")
         require(isinstance(directions, dict) and isinstance(directions.get(direction), str)
@@ -280,10 +295,13 @@ def check_structured_review(component, row, clues):
     field_clues = clues.get("interfaceFields", {})
     require(isinstance(field_clues, dict) and set(field_clues) <= set(clues["interfaces"]),
             f"{key} DTO 字段线索未关联接口")
+    dto_sources = clues.get("dtoSources", {})
+    require(isinstance(dto_sources, dict) and set(dto_sources) <= set(clues["interfaces"]),
+            f"{key} DTO 核对来源未关联接口")
     for name, record in review["interfaces"].items():
         require(record["item"] == name, f"{key}/接口/{name} 覆盖项关联无效")
         fields = record.get("fields")
-        if record["codeCheck"]["status"] == "excluded" and not field_clues.get(name):
+        if record["codeCheck"]["status"] == "excluded" and not field_clues.get(name) and name not in dto_sources:
             continue
         require(isinstance(fields, dict), f"{key}/接口/{name} 缺少字段盘点")
         expected = record.get("identifiedFields")
@@ -296,9 +314,20 @@ def check_structured_review(component, row, clues):
                 for source in discovered.values()), f"{key}/接口/{name} DTO 字段线索无效")
         require(set(discovered) <= set(fields), f"{key}/接口/{name} 缺少 DTO 字段："
                 + ", ".join(sorted(set(discovered) - set(fields))))
-        if not fields:
-            require(record.get("gap") or isinstance(record.get("noFieldsEvidence"), str)
-                    and record["noFieldsEvidence"].strip(), f"{key}/接口/{name} 缺少无字段依据")
+        directions = dto_sources.get(name, {})
+        dto_review = record.get("dtoReview", {})
+        check_automatic_review(directions, dto_review, f"{key}/接口/{name}/DTO", record.get("gap"))
+        for direction in directions:
+            require(direction in ("request", "response"), f"{key}/接口/{name} DTO 方向无效")
+            check = dto_review[direction]
+            has_field = any(path.startswith(direction + ".") and isinstance(field, dict)
+                            and isinstance(field.get("codeCheck"), dict) and field["codeCheck"].get("status") != "excluded"
+                            for path, field in fields.items())
+            if check["status"] == "checked" and not has_field:
+                require(has_text(check.get("noFieldsEvidence")),
+                        f"{key}/接口/{name}/{direction} 无字段必须有源码或契约证据")
+        if not fields and directions.keys() != {"request", "response"}:
+            require(record.get("gap") or has_text(record.get("noFieldsEvidence")), f"{key}/接口/{name} 缺少无字段依据")
         for field, data in fields.items():
             label = f"{key}/接口/{name}/{field}"
             require(isinstance(data, dict), f"{label} 字段盘点无效")

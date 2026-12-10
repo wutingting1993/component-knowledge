@@ -43,7 +43,7 @@ def topic_key(name):
     return "".join(char for char in name.casefold() if char.isalnum())
 
 
-def document_paths(roots, topics, page, files):
+def document_paths(roots, topics, page, files, components=()):
     paths = {path for path in files if path.name == "GLOSSARY.md" and ".scratch" not in path.parts}
     scratch_paths = {path for path in files if ".scratch" in path.parts and scratch_file_allowed(path)}
     page_name = page.parent.name if page.stem == "index" else page.stem
@@ -54,12 +54,17 @@ def document_paths(roots, topics, page, files):
         try:
             path = scratch_topic_path(topic, roots, scratch_paths)
         except ValueError as exc:
-            raise ValueError(f".scratch 主题 {topic} 无法定位，已搜索项目根：{searched}。{exc}") from exc
+            raise ValueError(f".scratch 主题 {topic} 无法在这些项目根定位：{searched}。主题位于其他仓库时，请用 --evidence-root 指定其项目根。{exc}") from exc
         matches = {file for file in scratch_paths if file.parent == path}
+        require(any(path == root or root in path.parents for root in roots),
+                f".scratch 主题 {path} 不在搜索范围；请用 --evidence-root 指定包含它的项目根。已搜索：{searched}")
         require(in_scratch_root(path, roots) and matches,
-                f".scratch 主题 {topic} 不在搜索范围或缺少 spec.md / knowledge.md，已搜索项目根：{searched}")
+                f".scratch 主题 {path} 缺少可用的 spec.md / knowledge.md，或位于已排除的 issues 目录")
         selected.update(matches)
-    return sorted(paths | selected), sorted(scratch_paths - selected)
+    candidates = {path.parent for path in scratch_paths - selected}
+    keys = {topic_key(name) for name in (page_name, *components)} - {""}
+    return sorted(paths | selected), sorted(candidates, key=lambda path: (
+        not any(key in topic_key(path.name) for key in keys), str(path)))
 
 
 def prepare(snapshot, root, entries, discovery, documents, sources):
@@ -78,7 +83,12 @@ def prepare(snapshot, root, entries, discovery, documents, sources):
                     record["identifiedFields"] = sorted(fields)
                     record["fields"] = {field: {"codeCheck": {"status": None, "source": location, "finding": ""}}
                                         for field, location in fields.items()}
+                    if name in clues.get("dtoSources", {}):
+                        record["dtoReview"] = {direction: {"status": None, "evidence": ""}
+                                               for direction in clues["dtoSources"][name]}
                 review[section][name] = record
+        if clues.get("callbackCandidates"):
+            review["callbackReview"] = {name: {"status": None, "evidence": ""} for name in clues["callbackCandidates"]}
         components[key] = {
             "findings": {},
             "items": {item: {"status": None, "evidence": "", "changeIds": []}
