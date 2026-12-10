@@ -1,4 +1,8 @@
 package com.cmbchina.application.knowledge.api;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationResponse;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationResponse;
 import com.cmbchina.application.knowledge.api.dto.maintenance.MaintenanceRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 /** 知识维护应用边界。 */
@@ -49,8 +53,8 @@ public interface KnowledgeMaintenanceApplicationService {
     JsonNode createBaselineDraft(MaintenanceRequest request);
 
     /** 幂等登记项目、服务与页面，供新项目首次纳管。 */
-    JsonNode registerPage(MaintenanceRequest request);
+    PageRegistrationResponse registerPage(PageRegistrationRequest request);
 
     /** 批量登记组件身份并返回持久化的数据库 ID。 */
-    JsonNode registerComponents(MaintenanceRequest request);
+    ComponentRegistrationResponse registerComponents(ComponentRegistrationRequest request);
 }

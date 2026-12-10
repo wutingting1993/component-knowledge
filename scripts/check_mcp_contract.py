@@ -111,6 +111,10 @@ def verify():
     routes = java_routes()
     maintenance_fields = dto_fields("MaintenanceRequest.java")
     legacy_fields = dto_fields("LegacyCrudRequest.java")
+    registration_fields = {
+        "register_page": dto_fields("PageRegistrationRequest.java"),
+        "register_page_components": dto_fields("ComponentRegistrationRequest.java"),
+    }
     errors = []
     if len(server.TOOLS) != EXPECTED_TOOL_COUNT:
         errors.append(f"工具数应为 {EXPECTED_TOOL_COUNT}，实际 {len(server.TOOLS)}")
@@ -136,10 +140,10 @@ def verify():
             expected_route = "/api/v1/knowledge/maintenance/" + path
             if expected_route not in routes:
                 errors.append(f"{name} 后端缺少路由：{expected_route}")
-            fields = legacy_fields if path.startswith("legacy/") else maintenance_fields
+            fields = legacy_fields if path.startswith("legacy/") else registration_fields.get(name, maintenance_fields)
             forwarded = (set(required) | set(optional)) - LOCAL_FIELDS
             if name == "register_page_components":
-                forwarded.add("componentIds")
+                forwarded.add("components")
             for field in sorted(forwarded - fields):
                 errors.append(f"{name} 参数 {field} 不在后端 DTO 中")
             if cells[2] != f"`/{path}`":

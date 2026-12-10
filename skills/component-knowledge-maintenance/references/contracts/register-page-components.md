@@ -1,9 +1,9 @@
 # register_page_components
 
-按页面注册表批量登记组件身份。页面须已登记。已有组件复用持久化 ID，新组件一次补齐。可同时读取本轮目标组件的知识基准。写入仅涉及组件登记表，知识草稿仍经用户审批。
+按页面注册表批量登记组件身份。页面须已登记。新组件登记名称和描述，已有组件复用持久化 ID 并补齐空白名称和描述。已有非空值保留。可同时读取本轮目标组件的知识基准。写入仅涉及组件登记表，知识草稿仍经用户审批。
 
 - MCP 调用使用 `tools/call`，工具名为 `register_page_components`。
-- 桥接层校验入口和注册表的归属，从文件读取全部组件 ID，随后向 `POST /api/v1/knowledge/maintenance/components/register` 转发页面身份和 `componentIds`。`frontendRoot`、`registryPath` 和 `reviewRunId` 由桥接层消费。
+- 桥接层校验入口和注册表的归属，从文件读取全部组件 ID、名称和描述，随后向 `POST /api/v1/knowledge/maintenance/components/register` 转发页面身份和 `components` 对象数组。名称依次取注册表条目的 `name`、`title`、`meta.title`，描述取 `description` 或 `meta.description`。缺失字段留空。`frontendRoot`、`registryPath` 和 `reviewRunId` 由桥接层消费。
 
 ## MCP 请求
 

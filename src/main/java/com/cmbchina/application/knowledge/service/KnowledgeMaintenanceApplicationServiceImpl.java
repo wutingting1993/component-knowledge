@@ -2,6 +2,10 @@ package com.cmbchina.application.knowledge.service;
 
 import com.cmbchina.application.knowledge.api.KnowledgeMaintenanceApplicationService;
 import com.cmbchina.application.knowledge.api.dto.maintenance.KnowledgeCandidate;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationResponse;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationResponse;
 import com.cmbchina.application.knowledge.api.dto.maintenance.MaintenanceRequest;
 import com.cmbchina.application.knowledge.support.KnowledgeDraftCoordinator;
 import com.cmbchina.application.knowledge.support.KnowledgeDraftPublisher;
@@ -13,6 +17,7 @@ import com.cmbchina.domain.knowledge.version.KnowledgeComponentVersion;
 import com.cmbchina.domain.knowledge.version.KnowledgeVersionQuery;
 import com.cmbchina.infrastructure.common.ResponseEnum;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.Lists;
@@ -31,6 +36,8 @@ public class KnowledgeMaintenanceApplicationServiceImpl implements KnowledgeMain
     private KnowledgeMaintenanceAccess access;
     @Autowired
     private KnowledgeMaintenanceCodec json;
+    @Autowired
+    private ObjectMapper objectMapper;
     @Autowired
     private KnowledgeVersionSupport support;
     @Autowired
@@ -186,20 +193,21 @@ public class KnowledgeMaintenanceApplicationServiceImpl implements KnowledgeMain
 
     /** 幂等登记项目、服务与页面，返回持久化身份。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public JsonNode registerPage(MaintenanceRequest request) {
+    public PageRegistrationResponse registerPage(PageRegistrationRequest request) {
         return access.registerPage(request);
     }
 
     /** 同一事务内批量登记并读取指定组件的知识基准。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public JsonNode registerComponents(MaintenanceRequest request) {
-        ObjectNode result = access.registerComponents(request);
-        ObjectNode baselines = result.putObject("baselines");
+    public ComponentRegistrationResponse registerComponents(ComponentRegistrationRequest request) {
+        ComponentRegistrationResponse result = access.registerComponents(request);
         if (request.getBaselineInterfaces() != null) {
             request.getBaselineInterfaces()
-                    .forEach((component, interfaces) -> baselines.set(component,
-                            readContext(MaintenanceRequest.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
-                                    .pagePath(request.getPagePath()).componentId(component).interfaces(interfaces).build())));
+                    .forEach((component, interfaces) -> result.getBaselines().put(component,
+                            objectMapper.convertValue(
+                                    readContext(MaintenanceRequest.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                                            .pagePath(request.getPagePath()).componentId(component).interfaces(interfaces).build()),
+                                    ComponentRegistrationResponse.Baseline.class)));
         }
         return result;
     }

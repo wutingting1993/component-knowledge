@@ -4,16 +4,21 @@
 <select id="projects" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT id, system_code, project_code FROM knowledge_project WHERE system_code=#{systemCode} AND project_code=#{projectCode} ORDER BY id</select>
 <select id="pageComponents" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT c.id,c.component_id component_key,c.name,c.description FROM knowledge_component c JOIN knowledge_page p ON p.id=c.page_id WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} ORDER BY c.id</select>
   <insert id="registerComponents">
-    INSERT INTO knowledge_component (id, page_id, component_id)
-    SELECT requested.id, p.id, requested.component_id
+    INSERT INTO knowledge_component (id, page_id, component_id, name, description)
+    SELECT requested.id, p.id, requested.component_id, requested.name, requested.description
     FROM knowledge_page p CROSS JOIN (
-      <foreach collection="registrations" index="key" item="id" separator=" UNION ALL ">
-        SELECT #{id} AS id, #{key} AS component_id
+      <foreach collection="registrations" index="key" item="component" separator=" UNION ALL ">
+        SELECT #{component.id} AS id, #{key} AS component_id,
+               #{component.name,jdbcType=VARCHAR} AS name, #{component.description,jdbcType=VARCHAR} AS description
       </foreach>
     ) requested
     WHERE p.system_code=#{identity.systemCode} AND p.project_code=#{identity.projectCode} AND p.page_path=#{identity.pagePath}
     ORDER BY requested.component_id
-    ON DUPLICATE KEY UPDATE component_id=knowledge_component.component_id
+    ON DUPLICATE KEY UPDATE
+      name=CASE WHEN NULLIF(TRIM(knowledge_component.name), '') IS NULL AND VALUES(name) IS NOT NULL
+                THEN VALUES(name) ELSE knowledge_component.name END,
+      description=CASE WHEN NULLIF(TRIM(knowledge_component.description), '') IS NULL AND VALUES(description) IS NOT NULL
+                       THEN VALUES(description) ELSE knowledge_component.description END
   </insert>
   <insert id="registerProject">
     INSERT INTO knowledge_project (id, system_code, project_code)

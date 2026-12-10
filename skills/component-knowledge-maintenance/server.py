@@ -396,7 +396,10 @@ def call_tool(name, arguments):
                                and page_registries([registry], page, root), "组件注册表不属于指定页面")
         components = read_components(registry, {}, [])
         coverage_check.require(bool(components) and "page" not in components, "页面组件注册表缺少有效组件 ID")
-        body["componentIds"] = sorted(components)
+        body["components"] = [
+            {"componentId": key, "name": row.get("name"), "description": row.get("description")}
+            for key, row in sorted(components.items())
+        ]
         if "baselineInterfaces" in body:
             targets = body["baselineInterfaces"]
             if not isinstance(targets, dict) or not targets.keys() <= components.keys() or review_run_id is None:
@@ -439,7 +442,7 @@ def call_tool(name, arguments):
     data = envelope.get("data")
     if name == "register_page_components":
         ids = data.get("componentDatabaseIds") if isinstance(data, dict) else None
-        coverage_check.require(isinstance(ids, dict) and set(ids) == set(body["componentIds"])
+        coverage_check.require(isinstance(ids, dict) and ids.keys() == components.keys()
                                and all(coverage_check.formal_id(value) for value in ids.values())
                                and len(set(ids.values())) == len(ids), "组件批量登记未返回完整的正式 ID")
         if "baselineInterfaces" in body:

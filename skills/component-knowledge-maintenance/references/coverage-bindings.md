@@ -26,7 +26,7 @@
 
 ## 批量登记组件
 
-成功确认页面登记后，用快照的 `systemCode`、`projectCode`、`pagePath` 和原始定位输出的 `registryPath`、`frontendRoot`，在核实有序接口清单后调用一次 [register_page_components](contracts/register-page-components.md)。桥接层从注册表读取全部组件 ID，服务复用已有登记并一次补齐缺失的身份，返回正式 ID 和持久化详情。传本轮 `reviewRunId` 及以本轮目标组件为键的 `baselineInterfaces`，只为这些组件生成可提交基准。将登记和组件基准快照保存到产物目录，使用返回的快照 ID 及提交路径。映射键与定位快照不一致时，重新生成快照并核对范围后继续。
+成功确认页面登记后，用快照的 `systemCode`、`projectCode`、`pagePath` 和原始定位输出的 `registryPath`、`frontendRoot`，在核实有序接口清单后调用一次 [register_page_components](contracts/register-page-components.md)。桥接层从注册表读取全部组件的 ID、名称及描述，服务补齐缺失的身份和空白登记字段，返回正式 ID 和持久化详情。传本轮 `reviewRunId` 及以本轮目标组件为键的 `baselineInterfaces`，只为这些组件生成可提交基准。将登记和组件基准快照保存到产物目录，使用返回的快照 ID 及提交路径。映射键与定位快照不一致时，重新生成快照并核对范围后继续。
 
 组件候选使用新登记后的基准；交互归属和联动目标用映射中的正式 ID。获取不到映射时保留本地取证，标记依赖身份的候选，待服务恢复后重试同一页面的批量登记。知识草稿继续走审批流程。
 
