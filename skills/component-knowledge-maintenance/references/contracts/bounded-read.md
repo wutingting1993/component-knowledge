@@ -85,7 +85,7 @@ MCP 本地工具，按路径分段读取快照文件的 `data`。
 
 通过批量登记获取基准时，使用登记快照 `data.baselines` 下该组件自己的 `snapshotId` 和 `submissionPath`。其用法与单独读取的组件基准相同。
 
-将 `--check-plan` 生成的[完整提交产物](common-schema.md#提交产物)原样复制到组件基准快照的 `submissionPath`。Windows 可使用 PowerShell 的 `Copy-Item -LiteralPath` 复制。本地校验和提交仅传快照标识等短参数，由 MCP 读取完整文件。保留覆盖计划中的全部候选和盘点项。每个可提交组件使用自己的基准快照及产物路径，并复制同一份已核对的完整批次产物。桥接层只接受常规文件，拒绝符号链接和 Windows 重解析点。
+将 `--check-plan` 生成的[完整提交产物](common-schema.md#提交产物)原样复制到组件基准快照的 `submissionPath`。Windows 可使用 PowerShell 的 `Copy-Item -LiteralPath`，或在 `cmd.exe` 用 `copy /b "源文件绝对路径" "submissionPath 的实际值"`。本地校验和提交仅传快照标识等短参数，由 MCP 读取完整文件。保留覆盖计划中的全部候选和盘点项。每个可提交组件使用自己的基准快照及产物路径，并复制同一份已核对的完整批次产物。桥接层只接受常规文件，拒绝符号链接和 Windows 重解析点。
 
 ### validate_knowledge_artifact
 

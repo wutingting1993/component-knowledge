@@ -9,7 +9,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 开始或续办
 
-新任务先在当前任务工作目录直接运行技能的 `init_review_workspace.py`。使用脚本返回的绝对路径 `knowledge_dir`，以其目录名作为 `reviewRunId`。同一轮续办时直接打开原目录的 `progress.md`，交回用户时附目录路径。 [产物目录](references/review-checkpoints.md#产物目录)
+脚本位于技能根目录。新任务在当前项目工作目录用脚本绝对路径运行 `init_review_workspace.py`。使用脚本返回的绝对路径 `knowledge_dir`，以其目录名作为 `reviewRunId`。同一轮续办时直接打开原目录的 `progress.md`，交回用户时附目录路径。 [产物目录](references/review-checkpoints.md#产物目录)
 
 ### 更新待办
 
@@ -22,9 +22,9 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 1. 确认范围、核对登记并生成盘点清单
 
-- 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py` 并保存输出，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
+- 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py --output <本轮目录>/registry.json`，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
 - 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page`，使用成功响应中的持久化页面详情继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
-- 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
+- 用脚本生成的完整 `registry.json` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
 ### 组件标识
 
@@ -48,7 +48,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 沿前端装配、状态、回调和请求追到后端路由、业务计算、查询、DTO、校验与序列化。分别列出直接接口、上游接口及新发现的接口。
 
-首次整理先按页面汇总范围内的接口、指标和联动，再按组件记录用途、差异与关联。共享实现核对一次，逐组件复用证据。按[提取器示例](references/review-checkpoints.md)第 1 节收集线索，`--dto` 的接口键从当前盘点范围的 `requiredItems` 原样复制。对照相关实现纠正误报、补齐遗漏。
+首次整理先按页面汇总范围内的接口、指标和联动，再按组件记录用途、差异与关联。共享实现核对一次，逐组件复用证据。按[提取器示例](references/review-checkpoints.md)第 1 节收集线索，`--dto` 的接口键从当前盘点范围的 `requiredItems` 原样复制。模型自动阅读 DTO、序列化配置、回调写入点和消费方，核实线索并补齐遗漏。源码不足时由模型记录具体缺口并继续其他项，用户只审批候选。
 
 证据能支持结论时结束该项。静态证据不足且观测结果会影响处置时，再定向使用已有的只读观测。找不到可核对的具体来源时，记录缺口和补齐条件，继续其他项。
 
@@ -112,4 +112,4 @@ description: Use when the user explicitly asks to organize or update a component
 
 ### 明确要求发布时
 
-发布必须由用户明确批准。可在详情页确认，也可在用户明确要求发布后用 [publish_approved_draft](references/contracts/knowledge-ingestion.md) 执行，工具要求 `confirmPublish=true` 与校验令牌。入库链路、18 张表写入路径与基础表核验工具见 [knowledge-ingestion](references/contracts/knowledge-ingestion.md)。交互回写后仍以交互图版本对象为验证基准。legacy 只读工具用于核验，写工具只用于基础数据准备且需管理开关，禁止任意 HTTP 绕过。
+发布后按选中变更汇报实际修改，单列随首版形成的基线版本和已发布但仍待确认的规则。发布必须由用户明确批准。可在详情页确认，也可在用户明确要求发布后用 [publish_approved_draft](references/contracts/knowledge-ingestion.md) 执行，工具要求 `confirmPublish=true` 与校验令牌。入库链路、18 张表写入路径与基础表核验工具见 [knowledge-ingestion](references/contracts/knowledge-ingestion.md)。交互回写后仍以交互图版本对象为验证基准。legacy 只读工具用于核验，写工具只用于基础数据准备且需管理开关，禁止任意 HTTP 绕过。

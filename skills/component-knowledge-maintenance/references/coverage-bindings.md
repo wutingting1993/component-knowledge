@@ -14,7 +14,13 @@
 
 ## 页面登记
 
-用 `list_legacy_records` 查询 `PAGE`，按上表映射精确匹配三项身份。
+用 `list_legacy_records` 按三项业务键精确查询。将示例值替换为快照中的三项身份值。
+
+```json
+{"entity":"PAGE","filters":{"system_code":"S","project_code":"P","page_path":"src/pages/Report/index.tsx"}}
+```
+
+已知持久化 ID 时可以用 `read_legacy_record`，传 `keys: {"id":"实际页面 ID"}`。收到 `10000` 先核对列名、过滤对象和主键。确认参数仍失败时登记状态记为待核对，继续本地取证。旧路由记录须先按原迁移流程核实。
 
 - **知识库已登记**：复用现有页面。
 - **原先按路由登记**：源文件路径查不到且确认同一页面已有路由记录时，先报告旧记录和目标路径，待确认迁移后继续，避免重复登记。
@@ -37,7 +43,7 @@
 从技能目录运行只读脚本。每次处理一页。
 
 ```sh
-python3 build_registry_snapshot.py "$frontend_root" "$page_name" > "$knowledge_dir/registry.json"
+python3 build_registry_snapshot.py "$frontend_root" "$page_name" --output "$knowledge_dir/registry.json"
 ```
 
 `knowledge_dir` 按[产物目录](review-checkpoints.md#产物目录)设置。指定组件时传 `--component-id "$component_id"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。

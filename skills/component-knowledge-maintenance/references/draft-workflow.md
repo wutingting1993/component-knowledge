@@ -58,7 +58,7 @@ python3 check_submission_baseline.py --plan "$knowledge_dir/coverage-plan.json" 
 python3 check_draft_readback.py --request sent-request.json --readback readback.json --draft-id D1
 ```
 
-脚本核对请求身份、草稿状态、正式或首次基准、首次登记 ID 映射和完整候选。输出嵌套字段差异时按上述规则复核。审核链接及用户选择仍需核对；若用 `publish_approved_draft` 发布，须确认令牌绑定的是已获批组件与候选，并在成功后回读 `currentVersionId` 与草稿发布结果。
+脚本核对请求身份、草稿状态、正式或首次基准、首次登记 ID 映射和完整候选。输出嵌套字段差异时按上述规则复核。审核链接及用户选择仍需核对；若用 `publish_approved_draft` 发布，须确认令牌绑定的是已获批组件与候选，并在成功后回读 `currentVersionId` 与草稿发布结果。实际变更按回读的选中候选核对；首版返回的页面对象版本可能来自基线。回读中 `confirmationStatus=PENDING` 的条目汇报为已发布、业务口径待确认。
 
 每次处理一个页面或组件子树，逐组件提交和回读，在本次任务内保留实际发送的 Change 清单直至完成回读比对。校验以本次提交后通过草稿查询接口读到的持久化内容为准；发现漏项、多项或字段差异时，列出预期值与实际值并继续核查。
 

@@ -2,15 +2,14 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sys
-from tempfile import NamedTemporaryFile
 
 from coverage_check import PAGE_KEYS, require, scope, validate
 from project_files import locate_file, project_files, unique_file
 from review_inventory import build_artifact, check_sources, document_paths, prepare, scratch_file_allowed
+from review_io import parse_json, read_json, utf8_text, write_json
 
 
 SERIES = re.compile(r"const\s+\w+\s*=\s*\[((?:\s*\[[^\[\]]+\]\s*,?)+)\s*\]\s*as const", re.S)
@@ -42,40 +41,67 @@ def enrich_rates(metrics, path, read):
                 metrics.setdefault(getters[dependency], location(path, source, match.start()))
 
 
-DTO_FIELD = re.compile(
-    r"(?m)^[ \t]*(?P<annotations>(?:@\w+[^\n]*\n[ \t]*)*)"
-    r"private\s+(?P<type>\w+(?:<\w+>)?)\s+(?P<name>\w+)\s*(?:=|;)"
+DTO_DECLARATION = re.compile(
+    r"(?m)^[ \t]*(?P<annotations>(?:@[\w.]+[^\n]*\n[ \t]*)*)"
+    r"(?P<modifiers>(?:(?:private|protected|public|static|final|transient|volatile)\s+)+)"
+    r"(?P<declaration>[^\n;{}]+)"
 )
+DTO_FIELD = re.compile(r"(?P<type>[\w.]+(?:\s*<[\w.\s,<>?\[\]]+>)?(?:\s*\[\s*\])*)\s+(?P<name>\w+)")
+DTO_SEQUENCE = re.compile(r"(?:[\w.]+\.)?(?:List|Collection|Set)<([\w.]+)>")
+DTO_SCALARS = set(("boolean byte short int long float double char Boolean Byte Short Integer Long Float Double Character "
+                   "String BigDecimal BigInteger Date LocalDate LocalTime LocalDateTime OffsetDateTime Instant UUID").split())
 
 
-def dto_fields(path, prefix, read, files, active=()):
+def dto_fields(path, prefix, read, files, gaps, active=()):
     if path in active:
-        raise ValueError(f"DTO 循环引用，需人工盘点：{path}")
+        gaps.append(f"{path} 存在循环引用：{prefix}")
+        return {}
     source = read(path)
     imports = {name.rsplit(".", 1)[-1]: tuple(name.split("."))
                for name in re.findall(r"(?m)^\s*import\s+([\w.]+)\s*;", source)}
     fields = {}
-    for match in DTO_FIELD.finditer(source):
-        field_type = match["type"]
-        nested_type = field_type
-        if nested_type.startswith("List<") and nested_type.endswith(">"):
-            nested_type = nested_type[5:-1]
+    for declaration in DTO_DECLARATION.finditer(source):
+        modifiers = declaration["modifiers"].split()
+        if "static" in modifiers or "transient" in modifiers:
+            continue
+        signature = declaration["declaration"].split("=", 1)[0].strip()
+        field = DTO_FIELD.fullmatch(signature)
+        where = location(path, source, declaration.start("declaration"))
+        if field is None:
+            if "(" not in signature and not signature.startswith(("class ", "enum ", "interface ", "record ")):
+                gaps.append(f"{where} 未识别字段声明：{signature}")
+            continue
+        field_type = re.sub(r"\s+", "", field["type"])
+        key = f"{prefix}.{field['name']}"
+        annotations = declaration["annotations"]
+        if "@JsonIgnore" in annotations and re.search(r"@JsonIgnore\s*(?:\(\s*true\s*\))?\s*$", annotations):
+            continue
+        alias = re.search(r'@JsonProperty\(\s*(?:value\s*=\s*)?"([^"]+)"', annotations)
+        if alias:
+            key = f"{prefix}.{alias[1]}"
+        sequence = DTO_SEQUENCE.fullmatch(field_type)
+        nested_type = (sequence[1] if sequence else (field_type[:-2] if field_type.endswith("[]") else field_type)).rsplit(".", 1)[-1]
+        unwrapped = "@JsonUnwrapped" in annotations
+        if not unwrapped:
+            fields[key] = where
+        if nested_type in DTO_SCALARS and not unwrapped:
+            continue
         nested_path = path.with_name(nested_type + ".java")
         if not nested_path.is_file() and nested_type in imports:
             package = imports[nested_type][:-1]
             matches = [file for file in files if file.name == nested_path.name
                        and file.parent.parts[-len(package):] == package]
-            if matches:
-                nested_path = unique_file(matches, f"DTO {nested_type}")
-        unwrapped = "@JsonUnwrapped" in match["annotations"]
-        key = f"{prefix}.{match['name']}"
-        if not unwrapped:
-            fields[key] = location(path, source, match.start("name"))
+            if len(matches) == 1:
+                nested_path = matches[0]
         if nested_path.is_file():
-            child_prefix = prefix if unwrapped else key + ("[]" if field_type.startswith("List<") else "")
-            fields.update(dto_fields(nested_path, child_prefix, read, files, (*active, path)))
-        elif unwrapped:
-            raise ValueError(f"无法展开 DTO 字段：{key}")
+            if re.search(r"\benum\s+" + re.escape(nested_type) + r"\b", read(nested_path)) and not unwrapped:
+                continue
+            child_prefix = prefix if unwrapped else key + ("[]" if sequence or field_type.endswith("[]") else "")
+            fields.update(dto_fields(nested_path, child_prefix, read, files, gaps, (*active, path)))
+        else:
+            gaps.append(f"{where} 未能静态展开 {key} 的类型 {field_type}")
+    if not fields:
+        gaps.append(f"{path} 未提取到 {prefix} 字段")
     return fields
 
 
@@ -83,15 +109,19 @@ def component_tags(source):
     return re.finditer(r"<([A-Z]\w*)\b([^<]*?)\s*/>", source, re.S)
 
 
-def state_links(snapshot, project_root, page_path, target, read):
+def state_links(snapshot, project_root, page_path, target, read, callbacks):
     page = read(page_path)
     tracks = {}
     for control in component_tags(page):
         control_id, props = control.groups()
         if control_id not in snapshot["components"]:
             continue
-        for callback in re.finditer(r"\bon\w+=\{(\w+)\}", props):
-            trace_state_links(snapshot, project_root, page_path, page, control, callback[1], target, tracks, read)
+        for callback in re.finditer(r"\b(on[A-Z]\w*)\s*=\s*\{\s*(\w+(?:\.\w+)*)\s*\}", props):
+            if control_id == target:
+                where = location(page_path, page, control.start(2) + callback.start())
+                callbacks[f"{callback[1]}={callback[2]}@{where}"] = where
+            if "." not in callback[2]:
+                trace_state_links(snapshot, project_root, page_path, page, control, callback[2], target, tracks, read)
     return tracks
 
 
@@ -131,17 +161,7 @@ def trace_state_links(snapshot, project_root, page_path, page, control, setter, 
 
 def write_output(path, result):
     path = path.absolute()
-    temporary = None
-    try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", delete=False,
-                                dir=path.parent) as handle:
-            temporary = Path(handle.name)
-            json.dump(result, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-        os.replace(temporary, path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    write_json(path, result)
     keys = ("mode", "reviewDigest", "coverageDigest", "submissionReady", "submissionBlocked", "sourceDocuments")
     return {"output": str(path), **{key: result[key] for key in keys if key in result}}
 
@@ -194,7 +214,7 @@ def main():
 
 
 def read_pending_snapshot(path, context, expected):
-    pending = json.loads(path.read_text(encoding="utf-8"))
+    pending = read_json(path)
     require(isinstance(pending, dict) and pending.get("tool") == "read_knowledge_draft"
             and pending.get("reviewRunId") == context.get("reviewRunId")
             and isinstance(pending.get("arguments"), dict) and isinstance(pending.get("data"), dict)
@@ -210,7 +230,7 @@ def read_context_files(path, identity, component, row):
     require("contextSnapshot" in row and row.keys() <= {"contextSnapshot", "pendingSnapshot"},
             "必须提供组件基准快照，且不能混用 MCP 快照和内联基准")
     require(all(isinstance(value, str) and value for value in row.values()), "MCP 快照路径必须为非空字符串")
-    context = json.loads((path.parent / row["contextSnapshot"]).read_text(encoding="utf-8"))
+    context = read_json(path.parent / row["contextSnapshot"])
     expected = {key: identity[key] for key in PAGE_KEYS}
     expected["componentId"] = component
     require(isinstance(context, dict) and context.get("tool") == "read_component_knowledge"
@@ -227,7 +247,7 @@ def read_context_files(path, identity, component, row):
 
 
 def load_contexts(path, identity):
-    contexts = json.loads(path.read_text(encoding="utf-8"))
+    contexts = read_json(path)
     require(isinstance(contexts, dict), "服务基准必须按组件 ID 索引")
     review_run_id = None
     for component, row in contexts.items():
@@ -269,9 +289,12 @@ def collect_discovery(args, snapshot, entries, roots, ordinary, dto_inputs, loca
     page_source = args.project_root / snapshot["pageIdentity"]["pagePath"] if local_inventory else None
     if args.page_source:
         page_source = locate_file(args.page_source, roots, ordinary, "页面入口")
+    if page_source is not None:
+        require(page_source.is_file(), f"在 --project-root {args.project_root.resolve()} 下找不到页面入口 {page_source}；请传前端根目录")
     rate_source = locate_file(args.rate_source, roots, ordinary, "指标计算源码") if args.rate_source else None
     for entry in entries:
         path = args.project_root / entry["source"]
+        require(path.is_file(), f"在 --project-root {args.project_root.resolve()} 下找不到组件源码 {path}；请核对前端根目录和快照路径")
         source = read(path)
         metrics = {}
         for series in SERIES.finditer(source):
@@ -279,25 +302,35 @@ def collect_discovery(args, snapshot, entries, roots, ordinary, dto_inputs, loca
                 metrics[field[1]] = location(path, source, series.start(1) + field.start())
         if rate_source:
             enrich_rates(metrics, rate_source, read)
+        callbacks = {}
+        interactions = state_links(snapshot, args.project_root, page_source, entry["componentId"], read, callbacks) if page_source else {}
         discovery[entry["componentId"]] = {
             "metrics": metrics,
-            "interactions": state_links(snapshot, args.project_root, page_source, entry["componentId"], read)
-            if page_source else {},
+            "interactions": interactions,
             "interfaces": {
                 item: str(args.snapshot) for item in entry["requiredItems"]
                 if item.startswith(("direct:", "upstream:"))
             },
         }
-        for key in discovery[entry["componentId"]]["interfaces"].keys() & dto_inputs.keys():
+        row = discovery[entry["componentId"]]
+        if callbacks:
+            row["callbackCandidates"] = callbacks
+        for key in row["interfaces"].keys() & dto_inputs.keys():
             request, response = dto_inputs[key]
-            row = discovery[entry["componentId"]]
-            fields = dto_fields(request, "request", read, ordinary) if request is not None else {}
-            fields.update(dto_fields(response, "response.data", read, ordinary))
+            fields = {}
+            dto_sources = {}
+            for direction, prefix, path in (("request", "request", request), ("response", "response.data", response)):
+                if path is None:
+                    continue
+                gaps = []
+                fields.update(dto_fields(path, prefix, read, ordinary, gaps))
+                dto_sources[direction] = {"source": str(path), "gaps": gaps}
             row.setdefault("interfaceFields", {})[key] = fields
+            row.setdefault("dtoSources", {})[key] = dto_sources
             used_dtos.add(key)
     if args.observations:
         path = locate_file(args.observations, roots, ordinary, "运行证据")
-        add_observations(json.loads(read(path)), snapshot["components"], discovery)
+        add_observations(parse_json(path, read(path)), snapshot["components"], discovery)
     require(not dto_inputs.keys() - used_dtos,
             "DTO 对应接口不在提取范围：" + ", ".join(sorted(dto_inputs.keys() - used_dtos)))
     return discovery
@@ -325,7 +358,7 @@ def add_observations(observations, components, discovery):
 def read_plan(args, snapshot):
     if not args.check_plan:
         return None
-    plan = json.loads(args.check_plan.read_text(encoding="utf-8"))
+    plan = read_json(args.check_plan)
     require(isinstance(plan, dict) and plan.get("root") == args.root and plan.get("registrySnapshot") == snapshot,
             "计划与提取输入的范围或快照不一致")
     return plan
@@ -358,10 +391,16 @@ def run(args):
         if resolved not in source_texts:
             data = resolved.read_bytes()
             sources[str(resolved)] = hashlib.sha256(data).hexdigest()
-            source_texts[resolved] = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+            source_texts[resolved] = utf8_text(resolved, data).replace("\r\n", "\n").replace("\r", "\n")
         return source_texts[resolved]
 
-    snapshot = json.loads(read(args.snapshot))
+    snapshot = parse_json(args.snapshot, read(args.snapshot))
+    if isinstance(snapshot, dict) and "registrySnapshot" in snapshot:
+        require(isinstance(snapshot["registrySnapshot"], dict),
+                f"{args.snapshot} 未成功定位页面：{snapshot.get('gaps', [])}")
+        snapshot = snapshot["registrySnapshot"]
+    require(isinstance(snapshot, dict) and isinstance(snapshot.get("pageIdentity"), dict),
+            f"{args.snapshot} 缺少有效的 pageIdentity")
     identity = snapshot["pageIdentity"]
     entries = scope(identity, args.root, snapshot)
     plan = read_plan(args, snapshot)
@@ -372,7 +411,8 @@ def run(args):
     documents = []
     document_candidates = []
     if local_inventory:
-        documents, document_candidates = document_paths(roots, args.scratch_topic, Path(identity["pagePath"]), files)
+        documents, document_candidates = document_paths(
+            roots, args.scratch_topic, Path(identity["pagePath"]), files, [entry["componentId"] for entry in entries])
         sources_found = [locate_file(value, roots, ordinary, "附加证据") for value in args.source]
         for path in (*documents, *sources_found):
             read(path)

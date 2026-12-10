@@ -52,7 +52,7 @@ TOOLS = {
     "list_knowledge_drafts": ("drafts/list", IDENTITY, ("offset", "limit"), "分页发现待确认草稿"),
     "list_component_versions": ("versions", IDENTITY, ("offset", "limit"), "分页发现组件正式版本"),
     "read_legacy_record": ("legacy/get", ("entity", "keys"), (), "只读核验基础表单行"),
-    "list_legacy_records": ("legacy/list", ("entity",), ("filters", "offset", "limit"), "只读核验基础表多行"),
+    "list_legacy_records": ("legacy/list", ("entity", "filters"), ("offset", "limit"), "只读核验基础表多行"),
     "upsert_legacy_record": ("legacy/upsert", ("entity", "row", "confirmWrite"), (), "写入基础表；需显式确认与管理开关"),
     "delete_legacy_record": ("legacy/delete", ("entity", "keys", "confirmWrite"), (), "删除基础表行；需显式确认与管理开关"),
     "publish_approved_draft": ("drafts/publish", (*IDENTITY, "requestId", "draftId", "revision", "selectedChangeIds", "confirmPublish", "approvalToken"), (), "发布已审批草稿；令牌绑定组件、requestId 与所选候选，且一次性生效"),
@@ -291,7 +291,8 @@ def call_tool(name, arguments):
             continue
         if key in ("coveragePlan", "keys", "filters", "row", "expectedPendingDraft"):
             if not isinstance(value, dict):
-                raise ValueError(f"{key} 必须是对象")
+                suffix = "；无过滤条件时传 {}" if key == "filters" else ""
+                raise ValueError(f"{key} 必须是对象{suffix}")
         elif key == "entity":
             if value not in LEGACY_ENTITIES:
                 raise ValueError(f"entity 必须是基础表白名单中的名称：{value}")
@@ -336,6 +337,12 @@ def call_tool(name, arguments):
     if name == "validate_knowledge_coverage":
         digest = coverage_check.validate(arguments, arguments["coveragePlan"])
         return {"coverageDigest": digest, "approvalToken": issue_approval_token(digest, arguments["coveragePlan"])}
+    if name == "read_legacy_record" and (not isinstance(arguments["keys"].get("id"), str) or not arguments["keys"]["id"].strip()):
+        raise ValueError("read_legacy_record 按主键查询，请传 keys.id；按业务键查询请使用 list_legacy_records")
+    if name == "list_legacy_records":
+        filters = arguments.get("filters")
+        if arguments["entity"] == "PAGE" and not filters.keys() <= {"id", "system_code", "project_code", "page_path", "name", "description"}:
+            raise ValueError("PAGE 的 filters 使用数据库列名，例如 system_code、project_code、page_path")
     body = dict(arguments)
     review_run_id = body.pop("reviewRunId", None)
     if "reviewRunId" in arguments and (
