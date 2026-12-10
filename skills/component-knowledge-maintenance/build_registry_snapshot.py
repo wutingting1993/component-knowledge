@@ -90,6 +90,9 @@ def read_components(path, verified, gaps):
             "source": supplemental.get("source", entry.get("source")),
             "assemblyParents": supplemental.get("assemblyParents", entry.get("assemblyParents")),
         }
+        description = entry.get("description") or meta.get("description")
+        if description:
+            component["description"] = description
         for field in ("name", "source", "assemblyParents"):
             if not component[field]:
                 gaps.append(f"{component_id} 缺少 {field}")

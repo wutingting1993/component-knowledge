@@ -1,6 +1,6 @@
 # register_page
 
-首次纳管时按业务键幂等补齐项目、服务和页面。用前端 `components.registry.json` 定位页面，按快照身份查询 `PAGE`。确认确为首次纳管后立即调用，页面注册无需单独审批。按相同业务键回读后，使用 [register_page_components](register-page-components.md) 一次登记页面组件，再用 [read_component_knowledge](read-component-knowledge.md) 读取组件基准。知识草稿沿用原审批流程。
+首次纳管时按业务键幂等补齐项目、服务和页面。用前端 `components.registry.json` 定位页面，按快照身份查询 `PAGE`。确认确为首次纳管后立即调用，页面注册无需单独审批。直接使用成功响应中的持久化页面详情。核对有序接口清单后，使用 [register_page_components](register-page-components.md) 一次登记页面组件并获取目标组件基准。知识草稿沿用原审批流程。
 
 - MCP 调用使用 `tools/call`，工具名为 `register_page`。
 - 桥接层用 `frontendRoot` 核对实际入口文件，移除该字段后 HTTP POST `/api/v1/knowledge/maintenance/register`。
@@ -51,17 +51,23 @@
 
 | 字段 | 类型 | 可空 | 含义 |
 | --- | --- | --- | --- |
-| `projectId` | string | 否 | 本次尝试写入的项目 ID |
-| `pageId` | string | 否 | 本次尝试写入的页面 ID |
-| `serviceId` | string | 否 | 本次尝试写入的服务 ID |
+| `projectId` | string | 否 | 实际持久化项目 ID |
+| `pageId` | string | 否 | 实际持久化页面 ID |
+| `serviceId` | string | 否 | 实际持久化服务 ID |
+| `project` | object | 否 | 持久化项目，含 `id`、`systemCode`、`projectCode`（string）及 `reused`（boolean） |
+| `service` | object | 否 | 持久化服务，含与项目相同的字段，以及 `serviceCode`、`serviceType`（string）、`localPath`（string 或 null） |
+| `page` | object | 否 | 持久化页面，含与项目相同的字段，以及 `pagePath`（string）、`name`、`description`（string 或 null） |
 
-三条记录均首次写入时，三个字段对应实际持久化 ID。已有记录按业务键复用，服务仍返回本次生成的 ID。后续以按业务键回读的持久化 ID 为准。项目键为系统和项目，服务键在项目键上增加服务类型和编码，页面键在项目键上增加入口路径。
+项目、服务、页面各有自己的 `reused`。本次插入返回 false，命中已有记录返回 true，详情取落库值。
 
 ```json
 {
-  "projectId": "CUuid-1",
-  "pageId": "CUuid-2",
-  "serviceId": "CUuid-3"
+  "projectId": "project-1",
+  "pageId": "page-1",
+  "serviceId": "service-1",
+  "project": {"id":"project-1","systemCode":"S","projectCode":"P","reused":true},
+  "service": {"id":"service-1","systemCode":"S","projectCode":"P","serviceCode":"","serviceType":"BACKEND","localPath":null,"reused":true},
+  "page": {"id":"page-1","systemCode":"S","projectCode":"P","pagePath":"src/pages/Report/index.tsx","name":"报表页","description":null,"reused":false}
 }
 ```
 

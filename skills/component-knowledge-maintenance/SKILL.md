@@ -23,8 +23,7 @@ description: Use when the user explicitly asks to organize or update a component
 ## 1. 确认范围、核对登记并生成盘点清单
 
 - 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py` 并保存输出，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
-- 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page` 并回读，随后继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
-- 页面已登记后，调用一次 MCP [`register_page_components`](references/contracts/register-page-components.md)，幂等登记该页面注册表里的全部组件，无需单独审批身份登记。保存工具返回的正式 ID 映射，供后续交互和联动候选使用。每个目标页面调用一次；即使只整理指定组件，整理和审批仍限于原盘点范围。 [批量登记组件](references/coverage-bindings.md#批量登记组件)
+- 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page`，使用成功响应中的持久化页面详情继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
 - 用脚本输出的 `registrySnapshot` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
 ### 组件标识
@@ -39,7 +38,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ### 分派取证
 
-生成 `inventory.json` 后，先从注册表和实际调用确定组件入口、接口方法与地址。单组件默认由主 Agent 取证。前端按状态、请求和刷新链路核对，后端按路由、字段来源和约束核对。独立任务就绪且并发能缩短等待时，按[取证队列](references/bounded-evidence.md#2-派发与交接)分派。审批、MCP 提交和回读由主 Agent 负责。
+生成 `inventory.json` 后，先从注册表和实际调用确定组件入口及有序接口清单。核实页面登记和接口清单后，每个目标页面调用一次 [register_page_components](references/contracts/register-page-components.md)，登记整页注册表的组件，同时只传本轮目标组件的 `baselineInterfaces` 和 `reviewRunId`。保存正式 ID、登记状态和逐组件基准快照。已核实无接口时传空数组，接口清单尚未知时继续本地取证，不将未知当作空数组。单组件默认由主 Agent 取证。前端按状态、请求和刷新链路核对，后端按路由、字段来源和约束核对。独立任务就绪且并发能缩短等待时，按[取证队列](references/bounded-evidence.md#2-派发与交接)分派。审批、MCP 提交和回读由主 Agent 负责。
 
 ### 核对实现和业务资料
 
@@ -55,11 +54,13 @@ description: Use when the user explicitly asks to organize or update a component
 
 ### 核对存量、交互图和待审草稿
 
-用已核实的有序方法和服务地址调用 [read_component_knowledge](references/contracts/read-component-knowledge.md)，不传 meta。涉及交互与联动时，用 [read_component_interactions](references/contracts/interaction-graph.md) 读取当前或指定版本交互图，以版本图为取证基准。接口列表变化时，用更新后的有序清单重新读取，核对新接口及最新存量；首次基线使用新 `sourceRevision`。若获批候选或基准发生变化，重新校验和审批。
+直接使用批量登记返回的组件基准快照。接口清单变化、合并基准缺失或续办需刷新时，用已核实的有序方法和服务地址调用 [read_component_knowledge](references/contracts/read-component-knowledge.md)，不传 meta。涉及交互与联动时，优先使用同一基准中的交互和联动；需要明确版本的交互图或基准不足时用 [read_component_interactions](references/contracts/interaction-graph.md)。接口清单变化后首次基线使用新 `sourceRevision`。若获批候选或基准发生变化，重新校验和审批。
+
+组件登记的新建或复用状态只说明身份变化。基准确认没有实质存量且 `pendingDraftIds` 为空时，按证据逐类盘点，直接生成全量首版候选。仅对存在的相关知识对象做存量比较，按稳定身份复用已有共享对象。
 
 存量、交互图、明确版本正文和待审草稿统一使用同一 `reviewRunId` 请求[有界快照](references/contracts/bounded-read.md)，逐对象或字段查看。完整基准由本地脚本校验和比对。桥接不支持有界模式时先使用已有分页或明确版本工具，无法安全获取的正文记录为具体缺口。
 
-读取失败不能视为无存量。复用对象时用 [search_knowledge_objects](references/contracts/search-knowledge-objects.md) 定位，再用 [read_knowledge_object_version](references/contracts/read-knowledge-object-version.md) 读取明确版本；[list_knowledge_object_versions](references/contracts/list-knowledge-object-versions.md) 仅用于定位历史。用 currentVersionId 判定提交工具，用实质存量判定全量或差量候选。用 [read_knowledge_draft](references/contracts/read-knowledge-draft.md) 检查唯一待审草稿及人工修订；遇到待审核草稿时，必读[草稿流程](references/draft-workflow.md)第 1 节，核对数量、类型、人工修订和基准冲突。
+读取失败不能视为无存量。复用对象时用 [search_knowledge_objects](references/contracts/search-knowledge-objects.md) 定位，再用 [read_knowledge_object_version](references/contracts/read-knowledge-object-version.md) 读取明确版本；[list_knowledge_object_versions](references/contracts/list-knowledge-object-versions.md) 仅用于定位历史。用 currentVersionId 判定提交工具，用实质存量判定全量或差量候选。根据基准的 `pendingDraftIds` 判断待审状态。空数组直接继续；存在唯一待审草稿时，用 [read_knowledge_draft](references/contracts/read-knowledge-draft.md) 核对正文及人工修订；存在待审核草稿时，必读[草稿流程](references/draft-workflow.md)第 1 节，核对数量、类型、人工修订和基准冲突。
 
 知识服务尚不可用时，继续使用本地盘点记录生成离线候选和缺口。存量状态写为待核对，保留已证实的源码事实。
 

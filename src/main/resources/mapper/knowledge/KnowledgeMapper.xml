@@ -2,18 +2,23 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.cmbchina.infrastructure.knowledge.dao.mapper.KnowledgeMapper">
 <select id="projects" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT id, system_code, project_code FROM knowledge_project WHERE system_code=#{systemCode} AND project_code=#{projectCode} ORDER BY id</select>
-<select id="pageComponents" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT c.id,c.component_id component_key,c.name FROM knowledge_component c JOIN knowledge_page p ON p.id=c.page_id WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} ORDER BY c.id</select>
+<select id="pageComponents" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT c.id,c.component_id component_key,c.name,c.description FROM knowledge_component c JOIN knowledge_page p ON p.id=c.page_id WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} ORDER BY c.id</select>
   <insert id="registerComponents">
-    INSERT INTO knowledge_component (id, page_id, component_id)
-    SELECT requested.id, p.id, requested.component_id
+    INSERT INTO knowledge_component (id, page_id, component_id, name, description)
+    SELECT requested.id, p.id, requested.component_id, requested.name, requested.description
     FROM knowledge_page p CROSS JOIN (
-      <foreach collection="registrations" index="key" item="id" separator=" UNION ALL ">
-        SELECT #{id} AS id, #{key} AS component_id
+      <foreach collection="registrations" index="key" item="component" separator=" UNION ALL ">
+        SELECT #{component.id} AS id, #{key} AS component_id,
+               #{component.name,jdbcType=VARCHAR} AS name, #{component.description,jdbcType=VARCHAR} AS description
       </foreach>
     ) requested
     WHERE p.system_code=#{identity.systemCode} AND p.project_code=#{identity.projectCode} AND p.page_path=#{identity.pagePath}
     ORDER BY requested.component_id
-    ON DUPLICATE KEY UPDATE component_id=knowledge_component.component_id
+    ON DUPLICATE KEY UPDATE
+      name=CASE WHEN NULLIF(TRIM(knowledge_component.name), '') IS NULL AND VALUES(name) IS NOT NULL
+                THEN VALUES(name) ELSE knowledge_component.name END,
+      description=CASE WHEN NULLIF(TRIM(knowledge_component.description), '') IS NULL AND VALUES(description) IS NOT NULL
+                       THEN VALUES(description) ELSE knowledge_component.description END
   </insert>
   <insert id="registerProject">
     INSERT INTO knowledge_project (id, system_code, project_code)
@@ -34,7 +39,9 @@
 <select id="scopes" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT 'COMPONENT' target_type, c.id target_id FROM knowledge_component c JOIN knowledge_page p ON p.id=c.page_id WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} AND c.component_id=#{componentId}
 UNION SELECT 'PAGE', p.id FROM knowledge_page p WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath}
 UNION SELECT 'FLOW', f.id FROM knowledge_page p JOIN knowledge_page_flow pf ON pf.page_id=p.id JOIN knowledge_flow f ON f.id=pf.flow_id AND f.system_code=p.system_code AND f.project_code=p.project_code WHERE p.system_code=#{systemCode} AND p.project_code=#{projectCode} AND p.page_path=#{pagePath} ORDER BY target_type, target_id</select>
-<select id="services" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT id, system_code, project_code, service_code, service_type, local_path FROM knowledge_service WHERE system_code=#{systemCode} AND project_code=#{projectCode} ORDER BY id</select>
+<select id="services" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT id, system_code, project_code, service_code, service_type, local_path FROM knowledge_service WHERE system_code=#{systemCode} AND project_code=#{projectCode}
+  <if test="serviceType != null and serviceCode != null">AND service_type=#{serviceType} AND service_code=#{serviceCode}</if>
+  ORDER BY id</select>
 <select id="interfaces" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT i.id, s.service_code, i.method, i.path, i.name, i.description, i.request_content_type, i.response_content_type FROM knowledge_interface i JOIN knowledge_service s ON s.id=i.service_id WHERE s.system_code=#{systemCode} AND s.project_code=#{projectCode} AND s.service_type='BACKEND' ORDER BY i.id</select>
 <select id="knowledge" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT a.id, e.id knowledge_id, e.kind, e.title, e.knowledge_type, e.content, e.source, e.status, a.target_type, a.target_id, a.condition_text, a.unconditional, a.exception_text, a.replaces_knowledge_id, r.status replaces_status, r.title replaces_title, r.knowledge_type replaces_type FROM knowledge_entry e JOIN knowledge_applicability a ON a.knowledge_id=e.id LEFT JOIN knowledge_entry r ON r.id=a.replaces_knowledge_id AND r.system_code=e.system_code AND r.project_code=e.project_code WHERE e.system_code=#{systemCode} AND e.project_code=#{projectCode} AND e.status IN ('CONFIRMED','PENDING')
 <choose><when test="targetKeys != null and targetKeys.size() > 0">AND <foreach collection="targetKeys" item="key" open="(" separator=" OR " close=")">(a.target_type=SUBSTRING_INDEX(#{key}, ':', 1) AND a.target_id=SUBSTRING(#{key}, LOCATE(':', #{key}) + 1))</foreach></when><otherwise>AND 1=0</otherwise></choose>
@@ -42,7 +49,7 @@ ORDER BY e.id, a.id</select>
 <select id="fields" resultType="com.cmbchina.infrastructure.knowledge.dao.po.ContractFieldPo">SELECT id, interface_id, direction, location, parent_id, field_name, field_path, value_type, item_type, required_flag, nullable_flag, business_meaning, technical_description, validation_text FROM knowledge_interface_field WHERE <choose><when test="interfaceIds != null and interfaceIds.size() > 0">interface_id IN <foreach collection="interfaceIds" item="id" open="(" separator="," close=")">#{id}</foreach></when><otherwise>1=0</otherwise></choose> ORDER BY sort_order,id</select>
 <select id="examples" resultType="com.cmbchina.infrastructure.knowledge.dao.po.ContractExamplePo">SELECT id, interface_id, name, description, request_body, response_body FROM knowledge_interface_example WHERE <choose><when test="interfaceIds != null and interfaceIds.size() > 0">interface_id IN <foreach collection="interfaceIds" item="id" open="(" separator="," close=")">#{id}</foreach></when><otherwise>1=0</otherwise></choose> ORDER BY sort_order,id</select>
 <select id="errors" resultType="com.cmbchina.infrastructure.knowledge.dao.po.ContractErrorPo">SELECT id, interface_id, code, http_status, description, trigger_condition FROM knowledge_interface_error WHERE <choose><when test="interfaceIds != null and interfaceIds.size() > 0">interface_id IN <foreach collection="interfaceIds" item="id" open="(" separator="," close=")">#{id}</foreach></when><otherwise>1=0</otherwise></choose> ORDER BY sort_order,id</select>
-<select id="pages" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT id,name,description,page_path path FROM knowledge_page WHERE system_code=#{systemCode} AND project_code=#{projectCode} AND page_path=#{pagePath}</select>
+<select id="pages" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">SELECT id,system_code,project_code,name,description,page_path path FROM knowledge_page WHERE system_code=#{systemCode} AND project_code=#{projectCode} AND page_path=#{pagePath}</select>
 <select id="relatedComponents" resultType="com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo">
 SELECT a.id,a.knowledge_id,a.target_type,a.target_id,a.unconditional,a.condition_text,a.exception_text,a.replaces_knowledge_id,
 c.component_id component_key,c.name,p.page_path path

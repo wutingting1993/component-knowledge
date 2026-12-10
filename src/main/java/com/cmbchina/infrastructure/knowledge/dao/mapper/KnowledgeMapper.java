@@ -1,4 +1,5 @@
 package com.cmbchina.infrastructure.knowledge.dao.mapper;
+import com.cmbchina.domain.knowledge.model.KnowledgeItem;
 import com.cmbchina.domain.knowledge.model.KnowledgeQuery;
 import com.cmbchina.infrastructure.knowledge.dao.po.KnowledgePo;
 import org.apache.ibatis.annotations.Mapper;
@@ -25,19 +26,19 @@ public interface KnowledgeMapper {
 
     /** 批量幂等登记页面组件。 */
     void registerComponents(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,
-            @org.apache.ibatis.annotations.Param("registrations") java.util.Map<String, String> registrations);
+            @org.apache.ibatis.annotations.Param("registrations") java.util.Map<String, KnowledgeItem> registrations);
 
     /** 幂等登记项目身份，用于新项目首次纳管。 */
     void registerProject(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,
-                         @org.apache.ibatis.annotations.Param("projectId") String projectId);
+            @org.apache.ibatis.annotations.Param("projectId") String projectId);
 
     /** 幂等登记服务身份，用于新项目首次纳管。 */
     void registerService(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,
-                         @org.apache.ibatis.annotations.Param("serviceId") String serviceId);
+            @org.apache.ibatis.annotations.Param("serviceId") String serviceId);
 
     /** 幂等登记页面身份，用于新项目首次纳管。 */
     void registerPage(@org.apache.ibatis.annotations.Param("identity") KnowledgeQuery query,
-                      @org.apache.ibatis.annotations.Param("pageId") String pageId);
+            @org.apache.ibatis.annotations.Param("pageId") String pageId);
 
     java.util.List<KnowledgePo> projects(KnowledgeQuery query);
 

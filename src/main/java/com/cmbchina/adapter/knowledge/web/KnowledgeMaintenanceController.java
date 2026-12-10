@@ -1,6 +1,10 @@
 package com.cmbchina.adapter.knowledge.web;
 import com.cmbchina.application.api.dto.Result;
 import com.cmbchina.application.knowledge.api.KnowledgeMaintenanceApplicationService;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationResponse;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationResponse;
 import com.cmbchina.application.knowledge.api.dto.maintenance.MaintenanceRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import javax.validation.Valid;
@@ -108,13 +112,13 @@ public class KnowledgeMaintenanceController {
 
     /** 幂等登记项目、服务与页面，供新项目首次纳管。 */
     @PostMapping("/register")
-    public Result<JsonNode> registerPage(@Valid @RequestBody MaintenanceRequest request) {
+    public Result<PageRegistrationResponse> registerPage(@Valid @RequestBody PageRegistrationRequest request) {
         return Result.success(service.registerPage(request));
     }
 
     /** 批量登记已纳管页面的组件身份。 */
     @PostMapping("/components/register")
-    public Result<JsonNode> registerComponents(@Valid @RequestBody MaintenanceRequest request) {
+    public Result<ComponentRegistrationResponse> registerComponents(@Valid @RequestBody ComponentRegistrationRequest request) {
         return Result.success(service.registerComponents(request));
     }
 }

@@ -10,7 +10,7 @@ public interface KnowledgeDataSupport {
     void registerComponent(KnowledgeQuery query, String id);
 
     /** 批量建立已登记页面内的组件身份。 */
-    void registerComponents(KnowledgeQuery query, java.util.Map<String, String> registrations);
+    void registerComponents(KnowledgeQuery query, java.util.Map<String, KnowledgeItem> registrations);
 
     /** 幂等登记项目身份，用于新项目首次纳管。 */
     void registerProject(KnowledgeQuery query, String projectId);

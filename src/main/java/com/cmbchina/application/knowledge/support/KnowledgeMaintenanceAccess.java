@@ -2,6 +2,10 @@ package com.cmbchina.application.knowledge.support;
 
 import com.cmbchina.application.knowledge.api.ComponentKnowledgeApplicationService;
 import com.cmbchina.application.knowledge.api.dto.ComponentKnowledgeRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.ComponentRegistrationResponse;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationRequest;
+import com.cmbchina.application.knowledge.api.dto.maintenance.PageRegistrationResponse;
 import com.cmbchina.application.knowledge.api.dto.maintenance.MaintenanceRequest;
 import com.cmbchina.domain.knowledge.model.KnowledgeItem;
 import com.cmbchina.domain.knowledge.model.KnowledgeQuery;
@@ -11,12 +15,14 @@ import com.cmbchina.domain.knowledge.version.KnowledgeComponentVersion;
 import com.cmbchina.domain.knowledge.version.KnowledgeObjectVersion;
 import com.cmbchina.domain.knowledge.version.KnowledgeVersionQuery;
 import com.cmbchina.infrastructure.common.ResponseEnum;
+import com.cmbchina.infrastructure.common.util.CUuid;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.collect.Maps;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +30,7 @@ import org.springframework.beans.factory.annotation.Value;
 /** 维护查询的身份范围与旧数据读取。 */
 @Component
 public class KnowledgeMaintenanceAccess {
+    private static final int MAX_COMPONENT_DESCRIPTION_BYTES = 65535;
     @Value("${knowledge.maintenance.enabled:false}")
     private boolean enabled;
     @Autowired
@@ -87,35 +94,63 @@ public class KnowledgeMaintenanceAccess {
 
     /** 写入首次草稿的组件身份，失败随草稿事务回滚。 */
     public KnowledgeVersionQuery registerComponent(MaintenanceRequest request) {
-        data.registerComponent(identity(request), com.cmbchina.infrastructure.common.util.CUuid.nextId());
+        data.registerComponent(identity(request), CUuid.nextId());
         return component(request);
     }
 
     /** 批量建立组件身份，按页面内标识返回实际持久化 ID。 */
-    public ObjectNode registerComponents(MaintenanceRequest request) {
+    public ComponentRegistrationResponse registerComponents(ComponentRegistrationRequest request) {
         json.require(enabled, ResponseEnum.KNOWLEDGE_DISABLED);
         validateRegistrationField(request.getSystemCode(), 64);
         validateRegistrationField(request.getProjectCode(), 64);
         validateRegistrationField(request.getPagePath(), 255);
-        List<String> componentIds = request.getComponentIds();
-        json.require(componentIds != null && !componentIds.isEmpty(), ResponseEnum.VALIDATION_ERROR);
-        Map<String, String> registrations = new TreeMap<>();
-        for (String key : componentIds) {
-            validateRegistrationField(key, 128);
-            json.require(!registrations.containsKey(key), ResponseEnum.VALIDATION_ERROR);
-            registrations.put(key, com.cmbchina.infrastructure.common.util.CUuid.nextId());
+        Map<String, KnowledgeItem> registrations = Maps.newTreeMap();
+        if (request.getComponents() != null) {
+            json.require(request.getComponentIds() == null, ResponseEnum.VALIDATION_ERROR);
+            for (ComponentRegistrationRequest.Component component : request.getComponents()) {
+                registerCandidate(registrations, component.getComponentId(), component.getName(), component.getDescription());
+            }
+        } else if (request.getComponentIds() != null) {
+            for (String componentId : request.getComponentIds()) {
+                registerCandidate(registrations, componentId, null, null);
+            }
         }
-        KnowledgeQuery page = identity(request);
-        json.require(data.pages(page).size() == 1, ResponseEnum.KNOWLEDGE_NOT_FOUND);
+        json.require(
+                !registrations.isEmpty()
+                        && (request.getBaselineInterfaces() == null || registrations.keySet().containsAll(request.getBaselineInterfaces().keySet())),
+                ResponseEnum.VALIDATION_ERROR);
+        KnowledgeQuery page = KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                .pagePath(request.getPagePath()).build();
+        List<KnowledgeItem> pages = data.pages(page);
+        json.require(pages.size() == 1, ResponseEnum.KNOWLEDGE_NOT_FOUND);
         data.registerComponents(page, registrations);
-        ObjectNode databaseIds = json.object();
+        String pageId = pages.get(0).getId();
+        Map<String, String> databaseIds = Maps.newLinkedHashMap();
+        Map<String, ComponentRegistrationResponse.Component> components = Maps.newLinkedHashMap();
         for (KnowledgeItem component : data.pageComponents(page)) {
-            if (registrations.containsKey(component.getComponentKey())) {
-                databaseIds.put(component.getComponentKey(), component.getId());
+            String key = component.getComponentKey();
+            KnowledgeItem attempted = registrations.get(key);
+            if (attempted != null) {
+                databaseIds.put(key, component.getId());
+                components.put(key,
+                        ComponentRegistrationResponse.Component.builder().id(component.getId()).pageId(pageId).componentId(key)
+                                .name(component.getName()).description(component.getDescription())
+                                .reused(!attempted.getId().equals(component.getId())).build());
             }
         }
         json.require(databaseIds.size() == registrations.size(), ResponseEnum.KNOWLEDGE_NOT_FOUND);
-        return json.object().set("componentDatabaseIds", databaseIds);
+        return ComponentRegistrationResponse.builder().componentDatabaseIds(databaseIds).components(components).baselines(Maps.newLinkedHashMap())
+                .build();
+    }
+
+    private void registerCandidate(Map<String, KnowledgeItem> registrations, String id, String name, String description) {
+        validateRegistrationField(id, 128);
+        json.require(
+                !registrations.containsKey(id)
+                        && (description == null || description.getBytes(StandardCharsets.UTF_8).length <= MAX_COMPONENT_DESCRIPTION_BYTES),
+                ResponseEnum.VALIDATION_ERROR);
+        registrations.put(id, KnowledgeItem.builder().id(CUuid.nextId()).name(json.text(name) ? name : null)
+                .description(json.text(description) ? description : null).build());
     }
 
     private void validateRegistrationField(String value, int maxLength) {
@@ -123,29 +158,41 @@ public class KnowledgeMaintenanceAccess {
     }
 
     /** 幂等登记项目、服务与页面，返回 {projectId,pageId,serviceId}。 */
-    public ObjectNode registerPage(MaintenanceRequest request) {
+    public PageRegistrationResponse registerPage(PageRegistrationRequest request) {
         json.require(enabled, ResponseEnum.KNOWLEDGE_DISABLED);
-        json.require(json.text(request.getSystemCode()) && json.text(request.getProjectCode())
-                && json.text(request.getPagePath()), ResponseEnum.VALIDATION_ERROR);
-        String projectId = com.cmbchina.infrastructure.common.util.CUuid.nextId();
-        String pageId = com.cmbchina.infrastructure.common.util.CUuid.nextId();
-        String serviceId = com.cmbchina.infrastructure.common.util.CUuid.nextId();
+        json.require(json.text(request.getSystemCode()) && json.text(request.getProjectCode()) && json.text(request.getPagePath()),
+                ResponseEnum.VALIDATION_ERROR);
+        String projectId = CUuid.nextId();
+        String pageId = CUuid.nextId();
+        String serviceId = CUuid.nextId();
         String serviceCode = request.getServiceCode() == null ? "" : request.getServiceCode();
         String serviceType = request.getServiceType() == null ? "BACKEND" : request.getServiceType();
-        String localPath = request.getLocalPath();
-        String pageName = request.getPageName();
-        String pageDescription = request.getPageDescription();
-        data.registerProject(KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
-                .build(), projectId);
-        data.registerService(KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
-                .serviceCode(serviceCode).serviceType(serviceType).localPath(localPath).build(), serviceId);
-        data.registerPage(KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
-                .pagePath(request.getPagePath()).pageName(pageName).pageDescription(pageDescription).build(), pageId);
-        ObjectNode result = json.object();
-        result.put("projectId", projectId);
-        result.put("pageId", pageId);
-        result.put("serviceId", serviceId);
-        return result;
+        KnowledgeQuery project = KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode()).build();
+        KnowledgeQuery service = KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                .serviceCode(serviceCode).serviceType(serviceType).localPath(request.getLocalPath()).build();
+        KnowledgeQuery page = KnowledgeQuery.builder().systemCode(request.getSystemCode()).projectCode(request.getProjectCode())
+                .pagePath(request.getPagePath()).pageName(request.getPageName()).pageDescription(request.getPageDescription()).build();
+        data.registerProject(project, projectId);
+        data.registerService(service, serviceId);
+        data.registerPage(page, pageId);
+        List<KnowledgeItem> projects = data.projects(project);
+        List<KnowledgeItem> services = data.services(service);
+        List<KnowledgeItem> pages = data.pages(page);
+        json.require(projects.size() == 1 && services.size() == 1 && pages.size() == 1, ResponseEnum.KNOWLEDGE_NOT_FOUND);
+        KnowledgeItem storedProject = projects.get(0);
+        KnowledgeItem storedService = services.get(0);
+        KnowledgeItem storedPage = pages.get(0);
+        return PageRegistrationResponse.builder()
+                .project(PageRegistrationResponse.Project.builder().id(storedProject.getId()).systemCode(storedProject.getSystemCode())
+                        .projectCode(storedProject.getProjectCode()).reused(!projectId.equals(storedProject.getId())).build())
+                .service(PageRegistrationResponse.Service.builder().id(storedService.getId()).systemCode(storedService.getSystemCode())
+                        .projectCode(storedService.getProjectCode()).serviceCode(storedService.getServiceCode())
+                        .serviceType(storedService.getServiceType()).localPath(storedService.getLocalPath())
+                        .reused(!serviceId.equals(storedService.getId())).build())
+                .page(PageRegistrationResponse.Page.builder().id(storedPage.getId()).systemCode(storedPage.getSystemCode())
+                        .projectCode(storedPage.getProjectCode()).pagePath(storedPage.getPath()).name(storedPage.getName())
+                        .description(storedPage.getDescription()).reused(!pageId.equals(storedPage.getId())).build())
+                .build();
     }
 
     /** 当前清单或明确标记的未纳管旧资料。 */

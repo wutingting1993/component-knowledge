@@ -147,19 +147,56 @@ ComponentVersionInfo 字段：id:string、componentId:string、versionNo:integer
 
 `POST /restore` 增加可选布尔参数 `confirmRestore`，缺省或 false 返回仅供预览的 RESTORE Draft 和 `pendingCount:integer`，预览 ID 不可用于草稿读取或发布。true 在校验预览基准与无待确认草稿后直接创建并发布，响应同 `/drafts/publish`。例如 `{"systemCode":"S","projectCode":"P","pagePath":"/report","componentId":"MetricsStrip","requestId":"restore-1","targetVersionId":"V3","expectedCurrentVersionId":"V5","confirmRestore":true}`。存在待确认草稿返回 10111，当前版本已变化返回 10103，需重新预览。
 
+### 登记项目、服务和页面
+
+`POST /api/v1/knowledge/maintenance/register` 按业务键幂等登记。成功响应 `data` 返回实际持久化详情，调用方可直接使用。
+
+| 请求字段 | 类型 | 必填 | 可空 | 校验与默认值 |
+| --- | --- | --- | --- | --- |
+| `systemCode` | string | 是 | 否 | 非空系统编码 |
+| `projectCode` | string | 是 | 否 | 非空项目编码 |
+| `pagePath` | string | 是 | 否 | 非空页面入口路径 |
+| `serviceCode` | string | 否 | 是 | 省略或 null 时使用空字符串 |
+| `serviceType` | string | 否 | 是 | 省略或 null 时使用 `BACKEND` |
+| `localPath` | string | 否 | 是 | 服务本地代码目录 |
+| `pageName` | string | 否 | 是 | 页面名称 |
+| `pageDescription` | string | 否 | 是 | 页面说明 |
+
+`data.projectId`、`data.serviceId`、`data.pageId` 为必返的非空 string。必返的 `project`、`service`、`page` 各含非空 string `id`、`systemCode`、`projectCode` 和布尔值 `reused`。服务还含非空 `serviceCode`、`serviceType` 与可空 `localPath`（string）。页面还含非空 `pagePath` 与可空 `name`、`description`（string）。`reused` 分别表示命中各自业务键的已有记录。复用时沿用原详情。
+
+```json
+{"systemCode":"S","projectCode":"P","pagePath":"src/pages/Report/index.tsx"}
+```
+
+```json
+{"code":200,"success":true,"message":"成功","data":{"projectId":"project-1","serviceId":"service-1","pageId":"page-1","project":{"id":"project-1","systemCode":"S","projectCode":"P","reused":true},"service":{"id":"service-1","systemCode":"S","projectCode":"P","serviceCode":"","serviceType":"BACKEND","localPath":null,"reused":true},"page":{"id":"page-1","systemCode":"S","projectCode":"P","pagePath":"src/pages/Report/index.tsx","name":null,"description":null,"reused":false}}}
+```
+
+参数无效返回 10000，未取得完整持久化详情返回 10100，维护关闭返回 10110。失败响应 `data` 为 null，登记事务回滚。响应超时后可按相同业务键查询或重试。
+
 ### 批量登记页面组件
 
-`POST /api/v1/knowledge/maintenance/components/register` 按已登记页面批量补齐组件身份。MCP 从该页面的 `components.registry.json` 提取全部组件 ID 后调用。服务按页面与组件标识幂等登记，在同一事务中返回实际持久化的 ID。此接口只登记组件身份，知识草稿和版本由相应接口维护。
+`POST /api/v1/knowledge/maintenance/components/register` 按已登记页面批量补齐组件身份。MCP 从该页面的 `components.registry.json` 提取全部组件的 ID、名称和描述后调用。新记录写入名称和描述；已有记录只补齐空白字段，保留已有非空值。注册表未提供的字段留空。服务按页面与组件标识幂等登记，在同一事务中返回实际持久化详情及请求的知识基准。该操作只写组件身份，知识草稿和版本由相应接口维护。
 
 | 请求字段 | 类型 | 必填 | 可空 | 校验 |
 | --- | --- | --- | --- | --- |
 | `systemCode` | string | 是 | 否 | 非空，最多 64 字符 |
 | `projectCode` | string | 是 | 否 | 非空，最多 64 字符 |
 | `pagePath` | string | 是 | 否 | 非空，最多 255 字符，精确匹配已登记页面 |
-| `componentIds` | string[] | 是 | 否 | 非空数组，元素非空、唯一，每项最多 128 字符 |
+| `components` | object[] | 二选一 | 否 | 非空数组。每项为组件登记对象，`componentId` 在本批唯一 |
+| `componentIds` | string[] | 二选一 | 否 | 兼容仅登记身份的旧请求，元素非空、唯一，每项最多 128 字符 |
+| `baselineInterfaces` | object | 否 | 是 | 键必须属于本次组件标识集合，值为有序且不可空的接口定位项数组。元素为含非空 string `method`、`address` 的对象。已核实无接口传 `[]` |
+
+`components` 与 `componentIds` 必须且只能提供一个非空数组。
+
+| 组件对象字段 | 类型 | 必填 | 可空 | 校验 |
+| --- | --- | --- | --- | --- |
+| `componentId` | string | 是 | 否 | 非空，最多 128 字符 |
+| `name` | string | 否 | 是 | 最多 255 字符，空白按未提供处理 |
+| `description` | string | 否 | 是 | UTF-8 最多 65535 字节，空白按未提供处理 |
 
 ```json
-{"systemCode":"LQ13.03","projectCode":"report","pagePath":"src/pages/Report/index.tsx","componentIds":["FiltersBar","MetricsStrip"]}
+{"systemCode":"LQ13.03","projectCode":"report","pagePath":"src/pages/Report/index.tsx","components":[{"componentId":"FiltersBar","name":"筛选栏"},{"componentId":"MetricsStrip","name":"指标概览","description":"展示当前筛选范围内的汇总指标"}],"baselineInterfaces":{"MetricsStrip":[]}}
 ```
 
 | 成功响应字段 | 类型 | 可空 | 含义 |
@@ -170,12 +207,14 @@ ComponentVersionInfo 字段：id:string、componentId:string、versionNo:integer
 | `data` | object | 否 | 批量登记结果 |
 | `data.componentDatabaseIds` | object | 否 | 按请求的页面内组件标识索引 |
 | `data.componentDatabaseIds.{componentId}` | string | 否 | 对应组件的数据库主键 |
+| `data.components` | object | 否 | 每个组件的详情，含 `id`、`pageId`、`componentId`（非空 string）、`name`、`description`（string 或 null）及 `reused`（boolean） |
+| `data.baselines` | object | 否 | 以本轮目标组件标识索引，由 `baselineInterfaces` 决定。值与 `POST /context` 的 data 一致，省略目标时为 `{}` |
 
 ```json
-{"code":200,"success":true,"message":"成功","data":{"componentDatabaseIds":{"FiltersBar":"component-db-1","MetricsStrip":"component-db-2"}}}
+{"code":200,"success":true,"message":"成功","data":{"componentDatabaseIds":{"FiltersBar":"component-db-1","MetricsStrip":"component-db-2"},"components":{"FiltersBar":{"id":"component-db-1","pageId":"page-1","componentId":"FiltersBar","name":"筛选栏","description":null,"reused":true},"MetricsStrip":{"id":"component-db-2","pageId":"page-1","componentId":"MetricsStrip","name":"指标概览","description":"展示当前筛选范围内的汇总指标","reused":false}},"baselines":{"MetricsStrip":{"currentVersionId":null,"currentVersion":null,"viewedVersion":null,"manifest":[],"objects":[],"context":{},"legacyContext":{"knowledgeSources":{},"flowContexts":[]},"sourceRevision":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","pendingDraftIds":[]}}}}
 ```
 
-无效身份或组件列表返回 10000，页面未登记或未能取得完整的登记结果返回 10100，维护功能关闭返回 10110。失败时 `data` 为 null，登记事务回滚。响应超时后可以重试同一集合。
+无效身份、组件列表或名称描述校验失败返回 10000，页面未登记或未能取得完整的登记结果返回 10100，维护功能关闭返回 10110。失败时 `data` 为 null，登记事务回滚。响应超时后可以重试同一集合。
 
 ### 首次草稿登记组件
 
