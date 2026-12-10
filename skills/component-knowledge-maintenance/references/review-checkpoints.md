@@ -12,29 +12,37 @@
 
 ```sh
 python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend \
-  --root page --evidence-root /path/to/backend \
-  --prepare > "$knowledge_dir/inventory.json"
+  --root page --evidence-root /path/to/project-repository \
+  --prepare --output "$knowledge_dir/inventory.json"
 ```
 
 只盘点筛选栏时使用 `--root FilterBar`。例如模板中有 `INTERFACE` 和 `direct:GET__api_tech-ops_filters`，两个键都要保留。若同一条接口候选覆盖两项，两项可以引用同一个 `changeId`，候选清单只写一次。接口字段路径用纯文本。对 DTO 对象数组，按源码证据继续盘点元素字段，并在接口候选的字段树中填写对应的 `children`。
 
-脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余主题仅列在 `sourceDocumentCandidates`，核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
+`--evidence-root` 使用包含目标资料的项目根，例如 `D:/code/tech-ops-analysis`。准备成功时回显搜索根和命中的资料。脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余主题仅列在 `sourceDocumentCandidates`，核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
 
 在 `inventory.json` 只填写逐组件的盘点项、`review`、`scan` 和 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。提取为空时仍需按实现核实，受阻时在 `scan.item` 填对应受阻盘点键。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
 
-用同一组输入参数把 `--prepare` 换成 `--check-plan inventory.json`。脚本重提取线索，核对来源摘要，验证整页覆盖和候选。校验通过才向标准输出写出候选产物及 `reviewDigest`，失败会返回非零并指出原因。没有服务基准时产物的 `mode` 是 `offline`，用于审查和续办。
+用同一组输入参数把 `--prepare` 换成 `--check-plan inventory.json`。脚本重提取线索，核对来源摘要，验证指定范围的覆盖和候选。传 `--output` 时脚本生成 UTF-8 JSON，并回显路径和 `reviewDigest`。本轮校验失败且无组件可继续时返回非零，旧产物不可用于本轮。保持原标准输出模式的调用可省略 `--output`。没有服务基准时产物的 `mode` 是 `offline`，用于审查和续办。
 
 服务可用后，为本批拟提交的组件读取最新基准。把结果按组件 ID 存入 `contexts.json`，每项包含 `context`（成功读取的正文），首次基线时带 `interfaces`（读取时采用的完整有序清单），唯一待审草稿存在时附 `pending`（完整草稿快照）。校验命令加 `--contexts contexts.json` 后，脚本保留旧草稿中的有效候选。基准缺失、草稿冲突等原因进入 `submissionBlocked`。只有 `submissionReady` 的组件会生成请求，原始盘点和受阻条目的证据继续保留。批准时记录 `reviewDigest`，提交前以同一组参数加 `--approved-digest` 重跑，再按[草稿流程](draft-workflow.md)核对最新基准。
 
-使用[有界快照](contracts/bounded-read.md)时，直接从 `artifactPath` 复制文件到本轮 `mcp/`，无需把正文读入模型上下文。`contexts.json` 中对应组件填写相对于该文件目录的副本路径，例如 `{"contextSnapshot":"mcp/<基准快照标识>.json","pendingSnapshot":"mcp/<草稿快照标识>.json"}`。没有唯一待审草稿时省略 `pendingSnapshot`。脚本核对页面、组件、草稿身份和任务标识，从实际请求提取完整有序接口清单，并加载完整基准用于校验。覆盖计划和请求超出单次上下文预算时，使用[大产物校验与提交](contracts/bounded-read.md#大产物校验与提交)。
+使用[有界快照](contracts/bounded-read.md)时，直接从 `artifactPath` 复制文件到本轮 `mcp/`，无需把正文读入模型上下文。`contexts.json` 中对应组件填写相对于该文件目录的副本路径，例如 `{"contextSnapshot":"mcp/<基准快照标识>.json","pendingSnapshot":"mcp/<草稿快照标识>.json"}`。没有唯一待审草稿时省略 `pendingSnapshot`。脚本核对页面、组件、草稿身份和任务标识，从实际请求提取完整有序接口清单，并加载完整基准用于校验。提交默认使用[大产物校验与提交](contracts/bounded-read.md#大产物校验与提交)。
 
-以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source` 或 `--dto`，也在这里原样保留。
+以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source`、`--dto` 或 `--response-dto`，也在这里原样保留。
 
 ```sh
 python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend \
-  --root page --evidence-root /path/to/backend \
-  --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" > "$knowledge_dir/submission.json"
+  --root page --evidence-root /path/to/project-repository \
+  --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
 ```
+
+Windows PowerShell 可在技能目录执行以下单行命令。`$knowledge_dir` 是初始化返回的本轮目录，`$frontend_root` 是已核实的前端根，`$repo_root` 是包含资料的项目根。
+
+```powershell
+python extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --project-root "$frontend_root" --root FilterBar --evidence-root "$repo_root" --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
+```
+
+准备时使用同一组范围和取证参数，将最后的校验与输出参数替换为 `--prepare --output "$knowledge_dir/inventory.json"`。
 
 单个组件的盘点或基准校验失败时，在产物中查看对应阻塞原因。修复原 `inventory.json` 或基准文件后重跑，其他已通过的组件可以继续审批。整页范围不一致、取证来源变化或尚未消解的共享对象冲突仍须先修复。
 
@@ -58,6 +66,20 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proj
 组件说明候选可以省略 `change`。离线时先生成待核实服务状态的预览。在线时脚本根据基准生成首次候选或复用说明一致的首次待审候选。已登记且无待审草稿时，使用现有数据库 ID 更新说明并保留已核实的其他字段；已有正式版本时同样只更新说明。说明一致时跳过该候选。其他对象的候选通过 `change` 填写操作、对象身份和所需正文。现有详细填写方式仍可使用。
 
 盘点处置值沿用 `candidate`、`unchanged`、`inapplicable` 和 `blocked`。受阻用 `gap` 写明原因及补齐条件。联动入站和出站结论可写在 `findings.INTERACTION.directions`。已发现的指标口径、双向联动或 DTO 字段仍须填写对应证据，脚本会继续检查。
+
+逐接口的候选在 `findings[接口键].change.content` 填写一次完整字段树。字段复核仍填写 `codeCheck` 和缺口。路径唯一匹配时脚本将正文里的 `type`、`required`、`nullable`、`meaning` 补入复核。复核键按 `request.<path>`、`request.<location>.<path>` 或 `response.data.<path>` 填写。路径有歧义时带输入位置。更新候选沿用已登记字段 ID 和已核实的人工修订。
+
+### 候选正文
+
+按实际情况从下面的字段形状起步。引用值使用已核实的对象 ID 或当前变更允许的临时键。
+
+| 对象 | 填写示例 |
+|---|---|
+| KNOWLEDGE | `{"title":"筛选口径","type":"BUSINESS","kind":"BUSINESS_RULE","content":"按已确认的条件筛选"}` |
+| APPLICABILITY | `{"knowledgeId":"new:filter-rule","targetType":"COMPONENT","targetId":"组件数据库ID","unconditional":true}` |
+| INTERFACE 的 `examples[]` | `{"id":"filter-result","name":"默认查询","description":"查询成功","request":"{}","response":"{\"data\":[]}"}` |
+
+知识类型还支持 `TECHNICAL`，种类还支持 `METRIC_RULE`、`TECHNICAL_RULE`、`CONFLICT`。接口正文仍须包含完整字段树及其他必填项，参照[接口候选示例](contracts/common-schema.md#更新接口候选示例)。本地和 MCP 都会预检上表涉及的正文，后端继续执行完整契约校验。
 
 ### 续办已核实的候选
 
@@ -86,8 +108,10 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/snapshot.json" --proj
 ```shell
 python3 extract_review_clues.py \
   --snapshot "$knowledge_dir/snapshot.json" --project-root /path/to/frontend --root MetricsStrip \
-  --evidence-root /path/to/backend --dto direct:search SearchRequest.java SearchResponse.java
+  --evidence-root /path/to/project-repository --dto direct:search SearchRequest.java SearchResponse.java
 ```
+
+Controller 已证实接口无请求 DTO 时，使用 `--response-dto <接口键> <响应 DTO 文件>`。仍从实际 Controller 与前端请求核对无参结论。
 
 `--dto` 可重复传入，每次按「接口键、请求 DTO 文件、响应 DTO 文件」填写。脚本在前端及 `--evidence-root` 指定的项目内按文件名查找。出现同名候选时，根据 Controller 或 Java `import` 核实，再传入具体路径。接口键从当前盘点范围的 `requiredItems` 原样复制，保留角色前缀。
 

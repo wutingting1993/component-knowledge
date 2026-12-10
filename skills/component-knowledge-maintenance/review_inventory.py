@@ -50,9 +50,15 @@ def document_paths(roots, topics, page, files):
     page_key = topic_key(page_name)
     selected = {path for path in scratch_paths if page_key and topic_key(path.parent.name) == page_key}
     for topic in topics:
-        path = scratch_topic_path(topic, roots, scratch_paths)
-        require(in_scratch_root(path, roots), f"只允许指定项目内的相关 .scratch 目录：{topic}")
-        selected.update(file for file in scratch_paths if file.parent == path)
+        searched = "、".join(str(root) for root in sorted(roots))
+        try:
+            path = scratch_topic_path(topic, roots, scratch_paths)
+        except ValueError as exc:
+            raise ValueError(f".scratch 主题 {topic} 无法定位，已搜索项目根：{searched}。{exc}") from exc
+        matches = {file for file in scratch_paths if file.parent == path}
+        require(in_scratch_root(path, roots) and matches,
+                f".scratch 主题 {topic} 不在搜索范围或缺少 spec.md / knowledge.md，已搜索项目根：{searched}")
+        selected.update(matches)
     return sorted(paths | selected), sorted(scratch_paths - selected)
 
 

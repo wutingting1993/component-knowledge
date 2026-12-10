@@ -22,7 +22,7 @@
 
 审批前逐项检查内容。派生指标有明确公式，直接展示及公式引用的基础指标都有可追溯的统计口径或具体缺口。联动盘点覆盖触发当前组件的来源和当前组件影响的目标。每个接口有逐字段梳理结果和独立的入稿判定。覆盖校验通过后仍须完成这些内容检查。
 
-审批绑定已展示的候选和基准。等待期间只开展只读核对。提交前重新读取基准和待审核草稿，核对版本、sourceRevision（首次基线）以及适用时的草稿 ID、修订号和内容。若基准、已有草稿或拟提交内容发生变化，重新核对、汇总并取得审批。提交时携带获批的 expectedPendingDraft 与 approvalToken。无待审核草稿时传 {}，否则传 {id, revision}；三个 submit 工具均要求显式传入这两个字段。approvalToken 来自同一份 coveragePlan 的 validate_knowledge_coverage 返回，不能混用不同计划的令牌。遇 10102 或 10111 时重新读取并评估审批是否仍有效。
+审批绑定已展示的候选和基准。等待期间只开展只读核对。提交前重新读取基准和待审核草稿，核对版本、sourceRevision（首次基线）以及适用时的草稿 ID、修订号和内容。若基准、已有草稿或拟提交内容发生变化，重新核对、汇总并取得审批。默认通过 [submit_knowledge_artifact](contracts/bounded-read.md#submit_knowledge_artifact) 提交，`expectedPendingDraft` 从获批产物中的请求读取，令牌使用同一产物的校验结果。内联提交显式传入 `expectedPendingDraft` 与 `approvalToken`。无待审核草稿时草稿基准为 `{}`，否则为 `{id, revision}`。遇 10102 或 10111 时重新读取并评估审批是否仍有效。
 
 将新读取的成功 MCP 上下文保存为 JSON。每次提交前使用本轮获批时保存的计划和摘要运行：
 
