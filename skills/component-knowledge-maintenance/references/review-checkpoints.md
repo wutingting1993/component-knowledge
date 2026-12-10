@@ -42,11 +42,17 @@ Windows PowerShell 可在技能目录执行以下单行命令。`$knowledge_dir`
 python extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root "$frontend_root" --root FilterBar --evidence-root "$repo_root" --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
 ```
 
-Windows `cmd.exe` 在技能根目录可执行以下命令，将三处目录替换为实际路径。
+在 Windows `cmd.exe` 中，从技能根目录运行以下命令。只需按本轮任务修改开头的变量。
 
 ```cmd
-python build_registry_snapshot.py "D:\repo\frontend" TechOpsAnalysis --component-id FilterBar --output "D:\review\registry.json"
-python extract_review_clues.py --snapshot "D:\review\registry.json" --project-root "D:\repo\frontend" --root FilterBar --evidence-root "D:\repo" --prepare --output "D:\review\inventory.json"
+set "repo_root=D:\repo"
+set "frontend_root=%repo_root%\frontend"
+set "knowledge_dir=D:\review"
+set "page_name=TechOpsAnalysis"
+set "component_id=FilterBar"
+
+python build_registry_snapshot.py "%frontend_root%" "%page_name%" --component-id "%component_id%" --output "%knowledge_dir%\registry.json"
+python extract_review_clues.py --snapshot "%knowledge_dir%\registry.json" --project-root "%frontend_root%" --root "%component_id%" --evidence-root "%repo_root%" --prepare --output "%knowledge_dir%\inventory.json"
 ```
 
 准备时使用同一组范围和取证参数，将最后的校验与输出参数替换为 `--prepare --output "$knowledge_dir/inventory.json"`。
