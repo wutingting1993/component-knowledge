@@ -41,7 +41,7 @@ python3 "${skill_root}/script/extract_review_clues.py" \
 
 服务可用后，为本批拟提交的组件读取最新基准。把结果按组件 ID 存入 `contexts.json`，每项包含 `context`（成功读取的正文），首次基线时带 `interfaces`（读取时采用的完整有序清单），唯一待审草稿存在时附 `pending`（完整草稿快照）。校验命令加 `--contexts contexts.json` 后，脚本保留旧草稿中的有效候选。基准缺失、草稿冲突等原因进入 `submissionBlocked`。只有 `submissionReady` 的组件会生成请求，原始盘点和受阻条目的证据继续保留。批准时记录 `reviewDigest`，提交前以同一组参数加 `--approved-digest` 重跑，再按[草稿流程](draft-workflow.md)核对最新基准。
 
-使用[有界快照](contracts/bounded-read.md)时，直接从 `artifactPath` 复制文件到本轮 `mcp/`，无需把正文读入模型上下文。`contexts.json` 中对应组件填写相对于该文件目录的副本路径，例如 `{"contextSnapshot":"mcp/<基准快照标识>.json","pendingSnapshot":"mcp/<草稿快照标识>.json"}`。没有唯一待审草稿时省略 `pendingSnapshot`。脚本核对页面、组件、草稿身份和任务标识，从实际请求提取完整有序接口清单，并加载完整基准用于校验。提交默认使用[大产物校验与提交](contracts/bounded-read.md#大产物校验与提交)。
+使用[有界快照](contracts/bounded-read.md)时，按下文归档原始副本并生成 `contexts.json`。本地校验核对页面、组件、草稿身份和任务标识，并从快照请求参数取得有序接口清单。提交默认使用[大产物校验与提交](contracts/bounded-read.md#大产物校验与提交)。
 
 以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source`、`--dto` 或 `--response-dto`，也在这里原样保留。
 
@@ -88,6 +88,52 @@ python "${skill_root}/script/extract_review_clues.py" `
 需要临时取证脚本时将它保存在本轮目录。保留本轮证据和辅助文件即可交付。
 
 单个组件的盘点或基准校验失败时，在产物中查看对应阻塞原因。修复原 `inventory.json` 或基准文件后重跑，其他已通过的组件可以继续审批。整页范围不一致、取证来源变化或尚未消解的共享对象冲突仍须先修复。
+
+### 归档 MCP 快照
+
+取得成功的有界响应后，立即将工具返回的 JSON 或解码后的快照描述保存为本轮的独立 UTF-8 JSON 文件。描述需包含 `snapshotId`、`artifactPath` 及响应提供的 `submissionPath`。提交和回读也分别留档。下面的命令需要本轮的 `registry.json`；`${mcp_response_path}` 由模型填入刚保存的响应文件路径。逐条归档，已保存多条响应时也可重复传入 `--response`，按取得顺序处理。
+
+```sh
+python3 "${skill_root}/script/archive_review_snapshots.py" \
+  --knowledge-dir "${knowledge_dir}" \
+  --response "${mcp_response_path}"
+```
+
+```powershell
+python "${skill_root}/script/archive_review_snapshots.py" `
+  --knowledge-dir "${knowledge_dir}" `
+  --response "${mcp_response_path}"
+```
+
+脚本从批量登记结果的 `data.baselines` 归档各组件基准，或从单次读取归档组件基准和待审草稿。它将完整快照保存到 `mcp/`，在 `mcp/index.json` 记录快照定位，并生成 `contexts.json`。唯一待审草稿归档后按其 ID 配对。输出的 `warnings` 按组件提示尚缺的待审草稿，或首次基线漏传的有序接口数组。确认无接口时用 `[]` 重读；接口未知时继续取证。直接运行脚本归档，无需把基准和草稿正文展开到模型上下文。桥接与脚本需要能访问响应中的快照路径；若本轮尚无归档且路径已失效，按原接口顺序重新读取基准及适用的待审草稿。
+
+上下文压缩后，从 `progress.md`、`mcp/index.json` 和现有盘点记录确认进度。必要时从已归档快照重建 `contexts.json`。由主 Agent 顺序执行归档及重建。
+
+```sh
+python3 "${skill_root}/script/archive_review_snapshots.py" \
+  --knowledge-dir "${knowledge_dir}"
+```
+
+```powershell
+python "${skill_root}/script/archive_review_snapshots.py" `
+  --knowledge-dir "${knowledge_dir}"
+```
+
+下面是按组件 ID 索引的有界格式。路径相对于 `contexts.json`。已通过旧工具取得的内联基准仍使用 `context`、`interfaces`、`pending` 约定，同一组件填写一种格式。
+
+```json
+{
+  "ScopeBar": {
+    "contextSnapshot": "mcp/0123456789abcdef0123456789abcdef.json"
+  },
+  "FilterBar": {
+    "contextSnapshot": "mcp/11111111111111111111111111111111.json",
+    "pendingSnapshot": "mcp/22222222222222222222222222222222.json"
+  }
+}
+```
+
+本地副本用于取证和复核。MCP 进程重连后，在线提交重新读取基准，使用新响应返回的 `snapshotId` 和 `submissionPath`，并按草稿流程核对已获批基准是否变化。
 
 ### 简化填写
 
