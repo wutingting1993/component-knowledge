@@ -8,19 +8,34 @@
 
 ## 1. 生成和校验本地盘点
 
-用[会话组件快照](coverage-bindings.md)的 `--output` 直接保存完整 `registry.json`，将同一文件传给盘点脚本。续办时仍可传旧轮次的内层快照。盘点脚本按快照的 `pagePath` 从 `--project-root` 指定的前端根目录读取页面入口。若快照里是旧路由值，先用核实过的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。从技能目录运行脚本，空库首次整理使用 `--root page`。
+用[会话组件快照](coverage-bindings.md)保存完整 `registry.json`，将同一文件传给盘点脚本。`--frontend-root` 是构建快照时使用的前端根目录，旧命令中的 `--project-root` 仍可用。`--evidence-root` 是存放资料或后端实现的项目根，可重复指定。若快照使用旧路由值，先按已核实的实体入口重新生成快照，并按[页面登记规则](coverage-bindings.md#页面登记)处理旧记录。
+
+示例中的 `${xxx}` 由模型在执行前替换为已核实的实际值。用已加载的技能目录填 `${skill_root}`，用项目资料所在的仓库根填 `${repo_root}`，用实际前端根填 `${frontend_root}`。页面名和组件标识取自本轮范围。命令交给 shell 前应完成全部替换，并保留路径参数的正确引用。
+
+新任务先在项目仓库根运行初始化命令。读取脚本输出的绝对路径，用它填充后续命令中的 `${knowledge_dir}`。续办使用原产物目录。
 
 ```sh
-python3 extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root /path/to/frontend \
-  --root page --evidence-root /path/to/project-repository \
-  --prepare --output "$knowledge_dir/inventory.json"
+python3 "${skill_root}/script/init_review_workspace.py"
+```
+
+初始化成功后运行定位和盘点。整页盘点时省略 `--component-id` 并使用 `--root page`。
+
+```sh
+python3 "${skill_root}/script/build_registry_snapshot.py" \
+  "${frontend_root}" "${page_name}" --component-id "${component_id}" \
+  --output "${knowledge_dir}/registry.json"
+
+python3 "${skill_root}/script/extract_review_clues.py" \
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" \
+  --root "${component_id}" --evidence-root "${repo_root}" \
+  --prepare --output "${knowledge_dir}/inventory.json"
 ```
 
 只盘点筛选栏时使用 `--root FilterBar`。例如模板中有 `INTERFACE` 和 `direct:GET__api_tech-ops_filters`，两个键都要保留。若同一条接口候选覆盖两项，两项可以引用同一个 `changeId`，候选清单只写一次。接口字段路径用纯文本。对 DTO 对象数组，按源码证据继续盘点元素字段，并在接口候选的字段树中填写对应的 `children`。
 
-`--evidence-root` 使用包含目标资料的项目根，例如 `D:/code/tech-ops-analysis`。准备成功时回显搜索根和命中的资料。脚本发现涉及项目中的 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余候选按主题目录去重，目标相关主题优先。模型从 `sourceDocumentCandidates` 核实相关性后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 按文件名或已核实的路径补充实现文件。补充来源后重新跑 `--prepare`，合并已有盘点结论并复核受影响条目。
+准备成功时回显搜索根和命中的资料。脚本查找 `GLOSSARY.md`，以及 `.scratch` 下的 `spec.md` 和 `knowledge.md`。`sourceDocuments` 包含词汇表及与页面同名的主题资料。其余候选按主题目录去重，从 `sourceDocumentCandidates` 核实后用 `--scratch-topic` 传主题目录名或已核实的目录。查找跳过 `.scratch` 下的 `issues/`。用 `--source` 补充实现文件。首轮已核实的来源可直接传给准备命令；之后补充来源时，输出至同一轮的新盘点文件，合并已核实结论后再校验。
 
-在 `inventory.json` 只填写逐组件的盘点项、`review`、`scan` 和 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。模型自动核对空结果，不将提取为空视为已证实无内容。显式传入的 DTO 按方向查看 `discovery.dtoSources`，自动阅读类型、嵌套源码和序列化配置，再填写接口 `dtoReview.request` 或 `dtoReview.response` 的 `status: checked` 和 `evidence`。补录漏出的字段；确认某方向没有字段时在该方向填 `noFieldsEvidence`，说明实际响应或请求契约。回调线索按 `discovery.callbackCandidates` 的键填写 `review.callbackReview`，状态和证据记录实际回调、状态写入及是否有消费者。有证据支持动作但没有下游消费者时只整理交互。证据不足时填 `status: blocked`、已查位置和具体 `gap`，同步处置对应盘点项。若续办的旧盘点缺少新线索，重新准备并合并已核实结论。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
+在 `inventory.json` 填写逐组件的盘点项、`review`、`scan` 和候选。候选优先使用下文的 `findings`，也可填写 `proposedChanges`，保留脚本生成的范围、原始线索和来源摘要。`scan` 的指标、联动及接口分别填 `checked` 或 `blocked`，并给出查过的位置和结论。模型自动核对空结果，不将提取为空视为已证实无内容。显式传入的 DTO 按方向查看 `discovery.dtoSources`，自动阅读类型、嵌套源码和序列化配置，再填写接口 `dtoReview.request` 或 `dtoReview.response` 的 `status: checked` 和 `evidence`。补录漏出的字段；确认某方向没有字段时在该方向填 `noFieldsEvidence`，说明实际响应或请求契约。回调线索按 `discovery.callbackCandidates` 的键填写 `review.callbackReview`，状态和证据记录实际回调、状态写入及是否有消费者。有证据支持动作但没有下游消费者时只整理交互。证据不足时填 `status: blocked`、已查位置和具体 `gap`，同步处置对应盘点项。若续办的旧盘点缺少新线索，重新准备并合并已核实结论。待正式 ID 或版本的条目用 `blocked` 并写明依赖，在取得依赖之前保留证据及盘点结果。候选引用的 `changeIds` 对应同一组件的 `proposedChanges`。同一共享对象使用一致的临时对象键，并由一个组件提出创建。候选字段可参照[覆盖计划示例](coverage-plan-example.json)的 `request.changes`。
 
 用同一组输入参数把 `--prepare` 换成 `--check-plan inventory.json`。脚本重提取线索，核对来源摘要，验证指定范围的覆盖和候选。传 `--output` 时脚本生成 UTF-8 JSON，并回显路径和 `reviewDigest`。本轮校验失败且无组件可继续时返回非零，旧产物不可用于本轮。保持原标准输出模式的调用可省略 `--output`。没有服务基准时产物的 `mode` 是 `offline`，用于审查和续办。
 
@@ -31,31 +46,46 @@ python3 extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --proj
 以下命令与准备阶段使用相同的范围和取证参数。若准备时用了 `--source`、`--dto` 或 `--response-dto`，也在这里原样保留。
 
 ```sh
-python3 extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root /path/to/frontend \
-  --root page --evidence-root /path/to/project-repository \
-  --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
+python3 "${skill_root}/script/extract_review_clues.py" \
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" \
+  --root "${component_id}" --evidence-root "${repo_root}" \
+  --check-plan "${knowledge_dir}/inventory.json" \
+  --contexts "${knowledge_dir}/contexts.json" --output "${knowledge_dir}/submission.json"
 ```
 
-Windows PowerShell 可在技能目录执行以下单行命令。`$knowledge_dir` 是初始化返回的本轮目录，`$frontend_root` 是已核实的前端根，`$repo_root` 是包含资料的项目根。
-
-```powershell
-python extract_review_clues.py --snapshot "$knowledge_dir/registry.json" --project-root "$frontend_root" --root FilterBar --evidence-root "$repo_root" --check-plan "$knowledge_dir/inventory.json" --contexts "$knowledge_dir/contexts.json" --output "$knowledge_dir/submission.json"
-```
-
-在 Windows `cmd.exe` 中，从技能根目录运行以下命令。只需按本轮任务修改开头的变量。
+Windows 从项目仓库根在 PowerShell 中运行。当前位于 `cmd.exe` 时，先运行以下命令进入 PowerShell。
 
 ```cmd
-set "repo_root=D:\repo"
-set "frontend_root=%repo_root%\frontend"
-set "knowledge_dir=D:\review"
-set "page_name=TechOpsAnalysis"
-set "component_id=FilterBar"
-
-python build_registry_snapshot.py "%frontend_root%" "%page_name%" --component-id "%component_id%" --output "%knowledge_dir%\registry.json"
-python extract_review_clues.py --snapshot "%knowledge_dir%\registry.json" --project-root "%frontend_root%" --root "%component_id%" --evidence-root "%repo_root%" --prepare --output "%knowledge_dir%\inventory.json"
+powershell -NoProfile
 ```
 
-准备时使用同一组范围和取证参数，将最后的校验与输出参数替换为 `--prepare --output "$knowledge_dir/inventory.json"`。
+```powershell
+python "${skill_root}/script/init_review_workspace.py"
+```
+
+从输出填入 `${knowledge_dir}` 后，按顺序执行定位和盘点。上一条命令成功后继续。
+
+```powershell
+python "${skill_root}/script/build_registry_snapshot.py" "${frontend_root}" "${page_name}" `
+  --component-id "${component_id}" --output "${knowledge_dir}/registry.json"
+
+python "${skill_root}/script/extract_review_clues.py" `
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" `
+  --root "${component_id}" --evidence-root "${repo_root}" `
+  --prepare --output "${knowledge_dir}/inventory.json"
+```
+
+完成盘点并保存 `contexts.json` 后执行。
+
+```powershell
+python "${skill_root}/script/extract_review_clues.py" `
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" `
+  --root "${component_id}" --evidence-root "${repo_root}" `
+  --check-plan "${knowledge_dir}/inventory.json" `
+  --contexts "${knowledge_dir}/contexts.json" --output "${knowledge_dir}/submission.json"
+```
+
+需要临时取证脚本时将它保存在本轮目录。保留本轮证据和辅助文件即可交付。
 
 单个组件的盘点或基准校验失败时，在产物中查看对应阻塞原因。修复原 `inventory.json` 或基准文件后重跑，其他已通过的组件可以继续审批。整页范围不一致、取证来源变化或尚未消解的共享对象冲突仍须先修复。
 
@@ -81,6 +111,8 @@ python extract_review_clues.py --snapshot "%knowledge_dir%\registry.json" --proj
 盘点处置值沿用 `candidate`、`unchanged`、`inapplicable` 和 `blocked`。受阻用 `gap` 写明原因及补齐条件。联动入站和出站结论可写在 `findings.INTERACTION.directions`。已发现的指标口径、双向联动或 DTO 字段仍须填写对应证据，脚本会继续检查。
 
 逐接口的候选在 `findings[接口键].change.content` 填写一次完整字段树。字段复核仍填写 `codeCheck` 和缺口。路径唯一匹配时脚本将正文里的 `type`、`required`、`nullable`、`meaning` 补入复核。复核键按 `request.<path>`、`request.<location>.<path>` 或 `response.data.<path>` 填写。路径有歧义时带输入位置。更新候选沿用已登记字段 ID 和已核实的人工修订。
+
+保留原始 `discovery.interfaceFields` 和生成的字段路径记录。已提取但经序列化核实为误报的路径，在对应 `review.interfaces[接口键].fields[路径].codeCheck` 填 `excluded`、源码位置和排除依据，候选正文省略该路径。人工补齐的真实路径在同一 `fields` 中增加条目，填 `added` 和源码依据，并纳入适用的候选字段树。尚未核实的字段填 `unresolved` 并将具体缺口汇总到接口；某方向仍缺证据时将对应 `dtoReview` 标为 `blocked`。对象数组分别核对容器与元素字段。
 
 ### 候选正文
 
@@ -118,19 +150,30 @@ python extract_review_clues.py --snapshot "%knowledge_dir%\registry.json" --proj
 
 从注册表、组件装配、调用点和计算表达式先记录线索，再填写 review。coveragePlan.discovery 使用组件 ID 为键，每个组件下填 metrics、interactions、interfaces 三个字典，键为稳定盘点键，值为来源位置。登记接口键为 direct:接口 ID 或 upstream:接口 ID。新发现接口也使用对应角色键。即使某类无项目也填空字典。用本次核实的快照和目标范围运行只读提取器，整页使用 `--root page`。
 
-```shell
-python3 extract_review_clues.py \
-  --snapshot "$knowledge_dir/registry.json" --project-root /path/to/frontend --root MetricsStrip \
-  --evidence-root /path/to/project-repository --dto direct:search SearchRequest.java SearchResponse.java
+```sh
+python3 "${skill_root}/script/extract_review_clues.py" \
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" \
+  --root "${component_id}" --evidence-root "${repo_root}" \
+  --dto direct:search SearchRequest.java SearchResponse.java \
+  --prepare --output "${knowledge_dir}/inventory-dto.json"
 ```
 
-Controller 已证实接口无请求 DTO 时，使用 `--response-dto <接口键> <响应 DTO 文件>`。仍从实际 Controller 与前端请求核对无参结论。
+Controller 已证实接口只有响应 DTO 时，可以同时传入已核实的资料主题。使用本轮真实接口键及路径，仍从实际 Controller 与前端请求核对请求契约。
+
+```sh
+python3 "${skill_root}/script/extract_review_clues.py" \
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" \
+  --root "${component_id}" --evidence-root "${repo_root}" \
+  --scratch-topic "${repo_root}/.scratch/TechOpsAnalysis" \
+  --response-dto direct:GET__api_tech-ops_filters FilterMetadataResponse.java \
+  --prepare --output "${knowledge_dir}/inventory-dto.json"
+```
 
 `--dto` 可重复传入，每次按「接口键、请求 DTO 文件、响应 DTO 文件」填写。脚本在前端及 `--evidence-root` 指定的项目内按文件名查找。出现同名候选时，根据 Controller 或 Java `import` 核实，再传入具体路径。接口键从当前盘点范围的 `requiredItems` 原样复制，保留角色前缀。
 
 `--rate-source` 和 `--page-source` 同样接受文件名或已核实的路径。提取器可追踪 React 本地状态、TypeScript 指标字段和 Java 显式 rate 调用。DTO 嵌套类型按同目录或显式 Java `import` 查找，接口响应结构按实际服务核实。
 
-静态证据不足且结果会影响处置时，使用已有只读观测验证具体链路。运行证据可通过 `--observations "$knowledge_dir/runtime-observations.json"` 合入线索，每项包含 `key`、`sourceComponent`、`targetComponent`、`triggerEvidence`、`effectEvidence`。观测为空或失败时，将未证实的链路记为缺口。
+静态证据不足且结果会影响处置时，使用已有只读观测验证具体链路。运行证据可通过 `--observations "${knowledge_dir}/runtime-observations.json"` 合入线索，每项包含 `key`、`sourceComponent`、`targetComponent`、`triggerEvidence`、`effectEvidence`。观测为空或失败时，将未证实的链路记为缺口。
 
 使用整页本地盘点时，把相同的提取参数传给准备和校验命令。
 

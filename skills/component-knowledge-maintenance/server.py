@@ -12,6 +12,8 @@ import sys
 import time
 from urllib import error, parse, request
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "script"))
+
 import coverage_check
 import review_snapshots
 from build_registry_snapshot import ENTRY_SUFFIXES, REGISTRY_NAME, page_registries, read_components
@@ -340,6 +342,10 @@ def call_tool(name, arguments):
     if name == "read_legacy_record" and (not isinstance(arguments["keys"].get("id"), str) or not arguments["keys"]["id"].strip()):
         raise ValueError("read_legacy_record 按主键查询，请传 keys.id；按业务键查询请使用 list_legacy_records")
     if name == "list_legacy_records":
+        offset = arguments.get("offset", 0)
+        limit = arguments.get("limit", 20)
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("list_legacy_records 的 offset 须为非负整数，limit 须为 1 至 100 的整数")
         filters = arguments.get("filters")
         if arguments["entity"] == "PAGE" and not filters.keys() <= {"id", "system_code", "project_code", "page_path", "name", "description"}:
             raise ValueError("PAGE 的 filters 使用数据库列名，例如 system_code、project_code、page_path")
@@ -443,6 +449,12 @@ def call_tool(name, arguments):
         raise ValueError("知识服务请求失败，请检查连接与服务配置") from cause
     if not isinstance(envelope, dict) or envelope.get("code") != 200 or envelope.get("success") is not True:
         code = envelope.get("code") if isinstance(envelope, dict) else None
+        if name == "read_legacy_record" and code == 10000:
+            raise ValueError(f"{name}：知识服务拒绝请求，业务码 10000；请核对 entity、keys.id 和多余的键名")
+        if name == "list_legacy_records" and code == 10000:
+            raise ValueError(f"{name}：知识服务拒绝请求，业务码 10000；请核对 entity 及 filters 中该实体允许的数据库列名")
+        if path.startswith("legacy/"):
+            raise ValueError(f"{name}：知识服务拒绝请求，业务码 {code}")
         raise ValueError(f"知识服务拒绝请求，业务码 {code}；请在页面检查基准或草稿状态")
     if name == "publish_approved_draft":
         consume_approval_target(arguments["approvalToken"], (arguments["componentId"], arguments["draftId"]))

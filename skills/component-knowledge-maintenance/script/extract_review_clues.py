@@ -65,10 +65,12 @@ def dto_fields(path, prefix, read, files, gaps, active=()):
         if "static" in modifiers or "transient" in modifiers:
             continue
         signature = declaration["declaration"].split("=", 1)[0].strip()
+        if re.match(r"(?:class|enum|interface|record|@interface)\s", signature):
+            continue
         field = DTO_FIELD.fullmatch(signature)
         where = location(path, source, declaration.start("declaration"))
         if field is None:
-            if "(" not in signature and not signature.startswith(("class ", "enum ", "interface ", "record ")):
+            if "(" not in signature:
                 gaps.append(f"{where} 未识别字段声明：{signature}")
             continue
         field_type = re.sub(r"\s+", "", field["type"])
@@ -171,7 +173,9 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, required=True)
-    parser.add_argument("--project-root", type=Path, required=True)
+    parser.add_argument("--frontend-root", "--project-root", dest="project_root", metavar="FRONTEND_ROOT",
+                        type=Path, required=True,
+                        help="Frontend root used to resolve page and component paths from the registry snapshot")
     parser.add_argument("--root", required=True)
     parser.add_argument("--rate-source", type=Path, help="Java source containing a rate calculation and metric accessors")
     mode = parser.add_mutually_exclusive_group()
@@ -290,11 +294,11 @@ def collect_discovery(args, snapshot, entries, roots, ordinary, dto_inputs, loca
     if args.page_source:
         page_source = locate_file(args.page_source, roots, ordinary, "页面入口")
     if page_source is not None:
-        require(page_source.is_file(), f"在 --project-root {args.project_root.resolve()} 下找不到页面入口 {page_source}；请传前端根目录")
+        require(page_source.is_file(), f"在 --frontend-root {args.project_root.resolve()} 下找不到页面入口 {page_source}；请传构建快照时使用的前端根目录")
     rate_source = locate_file(args.rate_source, roots, ordinary, "指标计算源码") if args.rate_source else None
     for entry in entries:
         path = args.project_root / entry["source"]
-        require(path.is_file(), f"在 --project-root {args.project_root.resolve()} 下找不到组件源码 {path}；请核对前端根目录和快照路径")
+        require(path.is_file(), f"在 --frontend-root {args.project_root.resolve()} 下找不到组件源码 {path}；请核对前端根目录和快照路径")
         source = read(path)
         metrics = {}
         for series in SERIES.finditer(source):

@@ -20,7 +20,7 @@
 {"entity":"PAGE","filters":{"system_code":"S","project_code":"P","page_path":"src/pages/Report/index.tsx"}}
 ```
 
-已知持久化 ID 时可以用 `read_legacy_record`，传 `keys: {"id":"实际页面 ID"}`。收到 `10000` 先核对列名、过滤对象和主键。确认参数仍失败时登记状态记为待核对，继续本地取证。旧路由记录须先按原迁移流程核实。
+已知持久化 ID 时可以用 `read_legacy_record`，传 `keys: {"id":"实际页面 ID"}`。收到 `10000` 时按工具分别核对主键或实体列名。发现确切参数问题后修正并重试一次；仍失败时记录失败工具、业务码和影响范围，继续本地取证。旧路由记录须先按原迁移流程核实。
 
 - **知识库已登记**：复用现有页面。
 - **原先按路由登记**：源文件路径查不到且确认同一页面已有路由记录时，先报告旧记录和目标路径，待确认迁移后继续，避免重复登记。
@@ -32,7 +32,45 @@
 
 ## 批量登记组件
 
-成功确认页面登记后，用快照的 `systemCode`、`projectCode`、`pagePath` 和原始定位输出的 `registryPath`、`frontendRoot`，在核实有序接口清单后调用一次 [register_page_components](contracts/register-page-components.md)。桥接层从注册表读取全部组件的 ID、名称及描述，服务补齐缺失的身份和空白登记字段，返回正式 ID 和持久化详情。传本轮 `reviewRunId` 及以本轮目标组件为键的 `baselineInterfaces`，只为这些组件生成可提交基准。将登记和组件基准快照保存到产物目录，使用返回的快照 ID 及提交路径。映射键与定位快照不一致时，重新生成快照并核对范围后继续。
+成功确认页面登记后，用快照的 `systemCode`、`projectCode`、`pagePath`、`registryPath` 和构建快照时的 `frontendRoot` 调用 [register_page_components](contracts/register-page-components.md)。先核对当前会话暴露的工具输入声明，或同一连接的 `tools/list`，并将结果记入总账。技能目录中的声明只能说明本地脚本版本。
+
+支持发送 MCP 协议消息时，在已经初始化的同一连接查看工具声明。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 11,
+  "method": "tools/list",
+  "params": {}
+}
+```
+
+- 当前登记工具同时支持 `baselineInterfaces` 和 `reviewRunId` 时，一次调用登记整页组件，只为已核实有序接口清单的目标组件请求基准。使用返回的正式 ID、快照 ID 和提交路径。
+- 当前工具缺少其中任一字段时，先用已声明的五项身份及定位参数登记整页组件并保存正式 ID，再对本轮目标分别调用 [read_component_knowledge](contracts/read-component-knowledge.md)，沿用完全相同的页面身份和已核实的有序接口清单。读取支持 `reviewRunId` 时使用本轮标识；只支持完整响应时，将成功响应依照 [contexts.json](review-checkpoints.md#1-生成和校验本地盘点) 的正文格式保存。如果缺失安全读取完整基准所需的能力，标记该组件的提交受阻。
+- 若登记请求在客户端入参检查阶段被拒绝并确认未发出，按实际声明改正。有执行结果不明时，先核对登记状态再决定是否重试。组件映射与定位快照不一致时，重新核对范围。
+
+以下为单独读取目标基准的完整 MCP 请求示例。将身份、接口清单和本轮标识换成本轮核实值。仅在读取工具声明支持有界读取时传 `reviewRunId`。
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "method": "tools/call",
+  "params": {
+    "name": "read_component_knowledge",
+    "arguments": {
+      "systemCode": "S",
+      "projectCode": "P",
+      "pagePath": "src/pages/Report/index.tsx",
+      "componentId": "FilterBar",
+      "interfaces": [
+        {"method": "GET", "address": "/api/tech-ops/filters"}
+      ],
+      "reviewRunId": "run-report"
+    }
+  }
+}
+```
 
 组件候选使用新登记后的基准；交互归属和联动目标用映射中的正式 ID。获取不到映射时保留本地取证，标记依赖身份的候选，待服务恢复后重试同一页面的批量登记。知识草稿继续走审批流程。
 
@@ -40,13 +78,15 @@
 
 脚本先在项目内查找 `components.registry.json`，再按页面目录名或入口文件名筛选有注册表关联的入口。优先使用页面入口同目录的注册表。注册表在页面子目录时，须有注册组件的源码路径指向该页面目录。多个候选时用 `--page-source` 或 `--registry` 消歧，显式指定的文件仍须满足关联校验。按实际装配填写 `assemblyParents`，直属页面填 `page`，共享组件可填多个父级。
 
-从技能目录运行只读脚本。每次处理一页。
+使用技能目录下 `script/` 中的只读脚本。变量在[完整命令示例](review-checkpoints.md#1-生成和校验本地盘点)中定义。每次处理一页。
 
 ```sh
-python3 build_registry_snapshot.py "$frontend_root" "$page_name" --output "$knowledge_dir/registry.json"
+python3 "${skill_root}/script/build_registry_snapshot.py" \
+  "${frontend_root}" "${page_name}" \
+  --output "${knowledge_dir}/registry.json"
 ```
 
-`knowledge_dir` 按[产物目录](review-checkpoints.md#产物目录)设置。指定组件时传 `--component-id "$component_id"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。
+`knowledge_dir` 按[产物目录](review-checkpoints.md#产物目录)设置。指定组件时传 `--component-id "${component_id}"`。页面或组件未在前端注册表中定位成功时，停止该目标的整理。`--verified` 只允许补录已注册组件的字段。
 
 配置使用 `window.__env__ = { KNOWLEDGE_SYSTEM_CODE: 'LQ13.03', KNOWLEDGE_PROJECT_CODE: 'report', KNOWLEDGE_SERVICE_CODE: 'report', }`。运行时对象可以使用注释、未加引号的字段、单引号字符串和尾逗号。脚本静态读取，遇到动态表达式时报告缺口。有效的 `KNOWLEDGE_SERVICE_CODE` 在输出顶层映射为 `serviceCode`。结合请求封装核对 `interfaces[].address`。组件源码路径失效时按文件名查找，`index` 入口同时匹配组件目录名。用 `--verified` 按组件 ID 补录已核实的 `source` 或 `assemblyParents`。
 
