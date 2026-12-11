@@ -6,7 +6,7 @@ from tempfile import mkdtemp
 
 
 def main():
-    progress_template = Path(__file__).resolve().parent / "references" / "progress-template.md"
+    progress_template = Path(__file__).resolve().parents[1] / "references" / "progress-template.md"
     root = Path.cwd() / ".knowledge"
     root.mkdir(mode=0o700, exist_ok=True)
     directory = Path(mkdtemp(prefix="run-", dir=root))

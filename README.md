@@ -23,7 +23,7 @@ mvn spring-boot:run
 
 ## 技能与 MCP
 
-源码统一维护在 skills/component-knowledge-maintenance。Codex 全局同名技能目录通过符号链接引用此目录；MCP 使用 python3 启动该目录 server.py，环境变量 KNOWLEDGE_API_BASE=http://127.0.0.1:8081。修改技能后新会话读取新内容；修改 MCP 代码或配置后须重新连接 MCP，已有进程不会自动加载源码。
+源码统一维护在 `skills/component-knowledge-maintenance`。Codex 全局同名技能目录通过符号链接引用此目录。MCP 使用 `python3` 启动技能根目录的 `server.py`，环境变量为 `KNOWLEDGE_API_BASE=http://127.0.0.1:8081`。其余 Python 脚本位于技能目录下的 `script/`。修改技能后新会话读取新内容。修改 MCP 代码或配置后须重新连接 MCP，已有进程不会自动加载源码。
 
 本地默认端口已被其他服务占用时，用 `SERVER_PORT` 在空闲端口启动本项目，并将 MCP 的 `KNOWLEDGE_API_BASE` 指向同一端口后重新连接。用 `read_knowledge_draft` 核对存量草稿正文。直接查看 MySQL 草稿字段时，参见[草稿正文核对](database/README.md#草稿正文核对)。
 

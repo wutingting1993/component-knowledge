@@ -8,7 +8,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills" / "component-knowledge-maintenance"
-sys.path.insert(0, str(SKILL))
 
 
 def load_module(name, path):
@@ -226,7 +225,7 @@ class ReadbackContractTest(unittest.TestCase):
         self.assertEqual(baseline.draft_snapshot(left), baseline.draft_snapshot(right))
 
     def test_extractor_has_no_python39_only_api(self):
-        source = (SKILL / "extract_review_clues.py").read_text(encoding="utf-8")
+        source = (SKILL / "script" / "extract_review_clues.py").read_text(encoding="utf-8")
         self.assertNotIn("removeprefix", source)
         self.assertNotIn("removesuffix", source)
 

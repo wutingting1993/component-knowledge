@@ -24,10 +24,23 @@
 
 审批绑定已展示的候选和基准。等待期间只开展只读核对。提交前重新读取基准和待审核草稿，核对版本、sourceRevision（首次基线）以及适用时的草稿 ID、修订号和内容。若基准、已有草稿或拟提交内容发生变化，重新核对、汇总并取得审批。默认通过 [submit_knowledge_artifact](contracts/bounded-read.md#submit_knowledge_artifact) 提交，`expectedPendingDraft` 从获批产物中的请求读取，令牌使用同一产物的校验结果。内联提交显式传入 `expectedPendingDraft` 与 `approvalToken`。无待审核草稿时草稿基准为 `{}`，否则为 `{id, revision}`。遇 10102 或 10111 时重新读取并评估审批是否仍有效。
 
-将新读取的成功 MCP 上下文保存为 JSON。每次提交前使用本轮获批时保存的计划和摘要运行：
+若要重跑本地校验，使用生成获批产物时的原输入以及当时保存的 `contexts.json`。以下示例将 `approved_review_digest` 设为用户获批产物的 `reviewDigest`。实际使用时保留该轮已用的主题、源码或 DTO 参数。新取得的服务基准仍用下方独立命令比对。
+
+```sh
+python3 "${skill_root}/script/extract_review_clues.py" \
+  --snapshot "${knowledge_dir}/registry.json" --frontend-root "${frontend_root}" \
+  --root "${component_id}" --evidence-root "${repo_root}" \
+  --check-plan "${knowledge_dir}/inventory.json" --contexts "${knowledge_dir}/contexts.json" \
+  --approved-digest "${approved_review_digest}" --output "${knowledge_dir}/submission-rechecked.json"
+```
+
+将新读取的成功 MCP 上下文保存为 JSON。以下命令使用[准备阶段的变量](review-checkpoints.md#1-生成和校验本地盘点)。将 `approved_coverage_digest` 设为获批产物中的 `coverageDigest`。每次提交前执行。
 
 ```shell
-python3 check_submission_baseline.py --plan "$knowledge_dir/coverage-plan.json" --digest 已获批coverageDigest --component MetricsStrip --context "$knowledge_dir/fresh-context.json"
+python3 "${skill_root}/script/check_submission_baseline.py" \
+  --plan "${knowledge_dir}/coverage-plan.json" \
+  --digest "${approved_coverage_digest}" --component "${component_id}" \
+  --context "${knowledge_dir}/fresh-context.json"
 ```
 
 `coverage-plan.json` 保存本地产物的 `coveragePlan` 对象。`--digest` 使用该产物的 `coverageDigest`。首次基线重读须沿用获批计划中的有序接口。若有唯一待审草稿，加传 `--approved-pending` 与 `--pending`，分别保存获批产物 `approvedPending` 中对应组件的快照和提交前新回读的草稿。脚本核对覆盖摘要、正式或首次基准及待审草稿快照。MCP 读取、接口清单核对和审批仍由执行者完成。
@@ -52,10 +65,27 @@ python3 check_submission_baseline.py --plan "$knowledge_dir/coverage-plan.json" 
 
 通过[大产物入口](contracts/bounded-read.md#大产物校验与提交)提交时，从获批产物中提取该组件的 `request` 作为实际发送内容，从提交结果快照及按草稿 ID 读取的快照中取 `data`。用本地程序直接将这两个 JSON 正文保存到[本轮产物目录](review-checkpoints.md#产物目录)。提交前重新读取基准并与获批基准比对时，也将快照 `data` 交给现有检查脚本。跨上下文续办时，复用该目录中的获批产物和人工修订比较快照，重连后以新快照核对变化。
 
-使用提交响应确认的草稿 ID 执行回读检查。
+使用提交响应确认的草稿 ID 设置 `draft_id`，执行回读检查。
 
 ```shell
-python3 check_draft_readback.py --request sent-request.json --readback readback.json --draft-id D1
+python3 "${skill_root}/script/check_draft_readback.py" \
+  --request "${knowledge_dir}/sent-request.json" \
+  --readback "${knowledge_dir}/readback.json" --draft-id "${draft_id}"
+```
+
+Windows PowerShell 使用下列命令。沿用[准备阶段](review-checkpoints.md#1-生成和校验本地盘点)的占位符填充规则。从获批产物填入 `${approved_coverage_digest}`，复核通过后按审批流程使用 MCP 提交。从提交响应填入 `${draft_id}`，保存请求参数和草稿回读正文后，再执行回读校验。
+
+```powershell
+python "${skill_root}/script/check_submission_baseline.py" `
+  --plan "${knowledge_dir}\coverage-plan.json" `
+  --digest "${approved_coverage_digest}" --component "${component_id}" `
+  --context "${knowledge_dir}\fresh-context.json"
+```
+
+```powershell
+python "${skill_root}/script/check_draft_readback.py" `
+  --request "${knowledge_dir}\sent-request.json" `
+  --readback "${knowledge_dir}\readback.json" --draft-id "${draft_id}"
 ```
 
 脚本核对请求身份、草稿状态、正式或首次基准、首次登记 ID 映射和完整候选。输出嵌套字段差异时按上述规则复核。审核链接及用户选择仍需核对；若用 `publish_approved_draft` 发布，须确认令牌绑定的是已获批组件与候选，并在成功后回读 `currentVersionId` 与草稿发布结果。实际变更按回读的选中候选核对；首版返回的页面对象版本可能来自基线。回读中 `confirmationStatus=PENDING` 的条目汇报为已发布、业务口径待确认。

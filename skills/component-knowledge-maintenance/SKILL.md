@@ -9,20 +9,32 @@ description: Use when the user explicitly asks to organize or update a component
 
 ## 开始或续办
 
-脚本位于技能根目录。新任务在当前项目工作目录用脚本绝对路径运行 `init_review_workspace.py`。使用脚本返回的绝对路径 `knowledge_dir`，以其目录名作为 `reviewRunId`。同一轮续办时直接打开原目录的 `progress.md`，交回用户时附目录路径。 [产物目录](references/review-checkpoints.md#产物目录)
+`server.py` 位于技能根目录，其他 Python 脚本位于 `script/`。按当前 shell 使用[完整命令示例](references/review-checkpoints.md#1-生成和校验本地盘点)初始化和定位，使用初始化返回的绝对路径 `knowledge_dir`，以其目录名作为 `reviewRunId`。开始时在 `progress.md` 记录实际使用的技能根和发布版本或修订；版本未知时记为未知，并记录 shell 和当前 MCP 工具声明中的相关能力。同一轮续办复用原目录，交回用户时附目录路径。
+
+命令中的 `${xxx}` 是给模型的占位符。执行前从任务上下文、已核实的路径或上一步输出填入实际值，将替换后的命令交给 shell。
 
 ### 更新待办
 
 每轮以 `progress.md` 作为跨会话总账，初始化时生成[完整流程清单](references/progress-template.md)。初始化后用一句话记录用户要求达成的结果，确认页面和组件后填写范围。会话待办可以同步展示进度。盘点键、接口字段和证据留在 `inventory.json` 及取证文件。
 
 - 完成一个阶段并核对结果后，立即在原条目打勾，再推进下一步。审批以明确批准为准。提交以成功响应或同一请求的回读确认结果为准，回读以核对一致为准。
+- 每次取得有界 MCP 响应，先保存响应描述并[归档到本轮目录](references/review-checkpoints.md#归档-mcp-快照)，再发起下一次读取。行内取证每完成一个共享接口或盘点键，立即写入 `inventory.json` 或本轮证据文件。续办先查快照索引和已落盘结论。
 - 等待审批、部分完成或受阻时保留未勾选，在原条目简记剩余事项或恢复条件。不适用的阶段留空并注明原因。基准变化导致已有结果失效时取消对应勾选。
 - 新会话先核对总账中的任务目标、范围和已有产物，再从第一个可继续的未完成项推进。旧轮次按模板补齐缺失的总账或任务目标，只记录有依据的目标和完成状态。提交状态不明时先按草稿流程回读。
 - 交回用户前核对并保存总账。明确要求发布时，在末尾追加「发布并核对生效版本」，核对后勾选。
 
 ## 1. 确认范围、核对登记并生成盘点清单
 
-- 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。先按会话中的项目、页面线索运行 `build_registry_snapshot.py --output <本轮目录>/registry.json`，指定组件时传 `--component-id`。**`system_code`、`project_code`、`page_path` 必须取自脚本生成的 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时针对候选核实注册表、配置或入口，再用脚本重跑。页面无法绑定注册表、指定组件未出现在其中或快照无效时，记录缺口并停止该目标，直到脚本确认定位。 [快照脚本及身份字段映射](references/coverage-bindings.md#确认页面身份)
+- 以前端项目的 **`components.registry.json` 为页面定位和整理范围的依据**。用前端根目录和页面名两个位置参数运行定位脚本，将完整快照保存为 `registry.json`。指定组件时传 `--component-id`。
+
+  ```sh
+  python3 "${skill_root}/script/build_registry_snapshot.py" \
+    "${frontend_root}" "${page_name}" \
+    --component-id "${component_id}" \
+    --output "${knowledge_dir}/registry.json"
+  ```
+
+  **`system_code`、`project_code`、`page_path` 必须取自 `registrySnapshot.pageIdentity`**。先只查看 `registryPath`、身份和组件索引。有歧义时核实注册表、配置或入口，再重跑。页面无法绑定注册表、指定组件未登记在注册表或快照无效时，记录缺口并停止该目标，直至定位成功。 [身份字段映射](references/coverage-bindings.md#确认页面身份)
 - 用脚本身份精确查询 `PAGE`。已有登记时复用。确认是首次纳管的页面后，立即调用 MCP `register_page`，使用成功响应中的持久化页面详情继续知识整理，无需单独审批页面注册。有旧路由记录时走原迁移流程。 [页面登记](references/coverage-bindings.md#页面登记)
 - 用脚本生成的完整 `registry.json` 运行 `extract_review_clues.py --prepare` 生成 `inventory.json`。整页用 `--root page`，指定组件用其页面内 ID。保留模板生成的全部盘点键，包括通用 `INTERFACE` 及逐接口键。只维护注册表覆盖的页面和组件；未列出的内部模块仅供核对已注册目标的行为。 [本地盘点流程](references/review-checkpoints.md#1-生成和校验本地盘点)
 
@@ -38,7 +50,7 @@ description: Use when the user explicitly asks to organize or update a component
 
 ### 分派取证
 
-生成 `inventory.json` 后，先从注册表和实际调用确定组件入口及有序接口清单。核实页面登记和接口清单后，每个目标页面调用一次 [register_page_components](references/contracts/register-page-components.md)，登记整页注册表的组件，同时只传本轮目标组件的 `baselineInterfaces` 和 `reviewRunId`。保存正式 ID、登记状态和逐组件基准快照。已核实无接口时传空数组，接口清单尚未知时继续本地取证，不将未知当作空数组。单组件默认由主 Agent 取证。前端按状态、请求和刷新链路核对，后端按路由、字段来源和约束核对。独立任务就绪且并发能缩短等待时，按[取证队列](references/bounded-evidence.md#2-派发与交接)分派。审批、MCP 提交和回读由主 Agent 负责。
+生成 `inventory.json` 后，先从注册表和实际调用确定组件入口及有序接口清单。核实页面登记和接口清单后，每个目标页面按[当前 MCP 声明](references/coverage-bindings.md#批量登记组件)选择随登记取得基准，或登记后分别读取目标组件基准。保存正式 ID、登记状态和逐组件基准。已核实无接口时传空数组，接口清单尚未知时继续本地取证。单组件默认由主 Agent 取证。前端按状态、请求和刷新链路核对，后端按路由、字段来源和约束核对。独立任务就绪且并发能缩短等待时，按[取证队列](references/bounded-evidence.md#2-派发与交接)分派。审批、MCP 提交和回读由主 Agent 负责。
 
 ### 核对实现和业务资料
 

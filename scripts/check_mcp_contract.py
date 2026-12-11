@@ -19,7 +19,6 @@ EXPECTED_TOOL_COUNT = 24
 def load_server():
     spec = importlib.util.spec_from_file_location("knowledge_server_contract", SKILL / "server.py")
     module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(SKILL))
     spec.loader.exec_module(module)
     return module
 
