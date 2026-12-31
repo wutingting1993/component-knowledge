@@ -187,6 +187,23 @@ def resolve_component_sources(components, root, files):
         component["source"] = resolved.relative_to(root).as_posix()
 
 
+def build_snapshot(args, gaps):
+    root = args.frontend_root.resolve()
+    files = list(project_files([root]))
+    page, registry = locate_registered_page(args, root, files)
+    verified = json.loads(args.verified, object_pairs_hook=unique_object)
+    require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
+    components = read_components(registry, verified, gaps)
+    require(args.component_id is None or args.component_id in components,
+            f"组件未在页面注册表中登记：{args.component_id}")
+
+    identity, service_code = read_runtime_identity(args, root, files, page, gaps)
+    resolve_component_sources(components, root, files)
+    candidate = {"pageIdentity": identity, "components": components}
+    scope(identity, "page", candidate)
+    return candidate, registry.relative_to(root).as_posix(), service_code
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="strict", newline="\n")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -206,21 +223,7 @@ def main():
     registry_path = None
     service_code = None
     try:
-        root = args.frontend_root.resolve()
-        files = list(project_files([root]))
-        page, registry = locate_registered_page(args, root, files)
-        verified = json.loads(args.verified, object_pairs_hook=unique_object)
-        require(isinstance(verified, dict), "补录必须是按组件 ID 索引的对象")
-        components = read_components(registry, verified, gaps)
-        require(args.component_id is None or args.component_id in components,
-                f"组件未在页面注册表中登记：{args.component_id}")
-
-        identity, service_code = read_runtime_identity(args, root, files, page, gaps)
-        resolve_component_sources(components, root, files)
-        candidate = {"pageIdentity": identity, "components": components}
-        scope(identity, "page", candidate)
-        snapshot = candidate
-        registry_path = registry.relative_to(root).as_posix()
+        snapshot, registry_path, service_code = build_snapshot(args, gaps)
     except (OSError, ValueError) as exc:
         gaps.append(str(exc))
 
