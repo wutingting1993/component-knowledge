@@ -12,7 +12,10 @@ MCP 本地只读工具。按整页或组件子树生成盘点项，组件以子�
 | `projectCode` | string | 是 | 否 | 项目登记 | 非空项目编码 |
 | `pagePath` | string | 是 | 否 | 页面登记 | 非空页面路径，精确匹配 |
 | `root` | string | 是 | 否 | 整理范围 | 固定值 page 表示整页，其余值必须是注册表内的组件 ID |
-| `registrySnapshot` | object | 否 | 否 | 会话注册表快照 | 传入时使用快照。省略时从 KNOWLEDGE_PAGE_BINDINGS 解析页面注册表及装配关系 |
+| `registrySnapshot` | object | 否 | 否 | 会话注册表快照 | 提供时优先使用，跳过本地查找 |
+| `frontendRoot` | string | 缺少快照时是 | 否 | 前端项目根目录 | MCP 可访问的绝对路径，按项目内相对路径 `pagePath` 定位入口、注册表和运行配置 |
+
+动态读取时可将下方请求的 `registrySnapshot` 字段替换为 `"frontendRoot": "/workspace/web"`，返回结构相同。两者均缺失、入口越界、注册表或运行配置无法唯一定位、身份不符时返回 MCP 工具错误，无 HTTP 业务码。
 
 会话快照字段见 [RegistrySnapshot](common-schema.md#registrysnapshot)。注册表中的页面身份必须与请求一致。
 

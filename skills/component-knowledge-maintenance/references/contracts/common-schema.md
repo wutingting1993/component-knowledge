@@ -499,7 +499,7 @@ identity 的业务字段见首次或增量提交文档。payload、requestDigest
 | 字段 | 类型 | 必填 | 可空 | 值的来源或规则 |
 | --- | --- | --- | --- | --- |
 | `root` | 非空字符串 | 是 | 否 | 整页用 page，组件子树用页面内组件标识。 |
-| `registrySnapshot` | RegistrySnapshot | 本技能生成的计划是 | 否 | 原始页面身份和组件注册表快照。 |
+| `registrySnapshot` | RegistrySnapshot | 是 | 否 | 原始页面身份和组件注册表快照。 |
 | `discovery` | 对象 | 本技能生成的计划是 | 否 | 按组件索引的指标、联动、接口和字段线索。 |
 | `components` | 对象 | 是 | 否 | 按范围内组件索引，值为覆盖计划组件记录。 |
 

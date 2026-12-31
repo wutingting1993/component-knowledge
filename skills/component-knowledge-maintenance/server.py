@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "script"))
 
 import coverage_check
 import review_snapshots
-from build_registry_snapshot import ENTRY_SUFFIXES, REGISTRY_NAME, page_registries, read_components
+from build_registry_snapshot import ENTRY_SUFFIXES, REGISTRY_NAME, build_snapshot, page_registries, read_components
 from project_files import verify_page_file
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -34,7 +34,7 @@ APPROVAL_TTL_SECONDS = 1800
 _APPROVAL_TOKENS = {}
 
 TOOLS = {
-    "knowledge_coverage_scope": (None, (*SCOPE, "pagePath", "root"), ("registrySnapshot",), "从注册表生成整理清单"),
+    "knowledge_coverage_scope": (None, (*SCOPE, "pagePath", "root"), ("registrySnapshot", "frontendRoot"), "从快照或前端项目根目录生成整理清单"),
     "validate_knowledge_coverage": (None, (*SCOPE, "pagePath", "coveragePlan"), (), "检查整批覆盖和候选，返回审批汇总所用摘要"),
     "validate_knowledge_artifact": (None, ("reviewRunId", "snapshotId"), (), "从受控产物校验完整覆盖，签发原流程令牌"),
     "submit_knowledge_artifact": (None, ("reviewRunId", "snapshotId", "componentId", "coverageDigest", "approvalToken"), (), "提交获批产物中的单组件草稿，通过既有校验，不发布"),
@@ -335,7 +335,18 @@ def call_tool(name, arguments):
                               selected_change_ids=arguments["selectedChangeIds"],
                               publish_target=(arguments["componentId"], arguments["draftId"]))
     if name == "knowledge_coverage_scope":
-        return coverage_check.scope(arguments, arguments["root"], arguments.get("registrySnapshot"))
+        snapshot = arguments.get("registrySnapshot")
+        if "registrySnapshot" not in arguments:
+            frontend_root = arguments.get("frontendRoot")
+            coverage_check.require(isinstance(frontend_root, str) and frontend_root.strip(),
+                                   "未提供 registrySnapshot 时必须传入 frontendRoot")
+            page = arguments["pagePath"]
+            verify_page_file(frontend_root, page)
+            options = argparse.Namespace(frontend_root=Path(frontend_root).expanduser(),
+                                         page_name=Path(page).name, page_source=page,
+                                         registry=None, config=None, component_id=None, verified="{}")
+            snapshot, _, _ = build_snapshot(options, [])
+        return coverage_check.scope(arguments, arguments["root"], snapshot)
     if name == "validate_knowledge_coverage":
         digest = coverage_check.validate(arguments, arguments["coveragePlan"])
         return {"coverageDigest": digest, "approvalToken": issue_approval_token(digest, arguments["coveragePlan"])}
